@@ -1,6 +1,6 @@
 # MessyNotes — Product & Technical Spec
 
-*Status: draft v0.2 — for refinement, not implementation.*
+*Status: draft v0.3 — for refinement, not implementation.*
 
 ---
 
@@ -57,7 +57,7 @@ Kind is **inferred at capture from the text** and shown as a small chip the user
 
 ### 2.2 The Link
 
-Links are typed and directed. This is the single largest departure from Obsidian, where every edge means the same thing (namely: nothing).
+Links are typed and directed. An untyped edge says only "these two things are somehow related", which is not enough to compute anything with — no roll-up, no blocking chain, no meaningful traversal. Typing the edges is what turns the graph from a picture into a data structure.
 
 | Type | Meaning | Created by |
 |---|---|---|
@@ -339,7 +339,7 @@ urgency = due_pressure(due, now)        // rises steeply near/after due
 
 ## 8. The graph, used properly
 
-Obsidian's graph is a poster. This one is a workspace. Because edges are typed and directed (§2.2), the graph can answer questions and drive views:
+A graph view that draws untyped edges is a poster — pretty, and unable to answer a question. Because edges here are typed and directed (§2.2), the graph can answer questions and drive views:
 
 - **Blocking chains** — "what is actually stopping milestone X?" is a graph traversal, rendered as a path.
 - **Milestone roll-up** — completion computed from descendants; a milestone can never be "done" with open blocking children.
@@ -352,77 +352,63 @@ Obsidian's graph is a poster. This one is a workspace. Because edges are typed a
 
 ---
 
-## 9. Storage: our own format, with an Obsidian bridge
+## 9. Storage
 
-The earlier draft treated Obsidian compatibility as a design constraint on the core model. It is not. **The native format is ours, designed for the graph; Obsidian interoperability is a bridge built on top of it.** The constraint was buying interop at the price of the features that make this app different — JSON Canvas cannot express typed edges, clusters or lenses, and frontmatter cannot express an event history.
+The format is ours, designed for the graph. Everything the app does constantly — typed traversal, temporal lenses, clustering, full-text search — wants a transactional store with real indexes. Reconstructing a typed graph by parsing a folder of text files on every launch is a tax paid forever, for a benefit no longer being claimed.
 
-### 9.1 Shape
+### 9.1 The vault
 
 ```
 vault/
-  messynotes.db          # SQLite — operational source of truth
-  mirror/                # continuously written plain-Markdown projection
-    items/2026/08/01J7X8N5K9-call-dentist.md
-    projects/api-rewrite/…
-    canvas.canvas        # JSON Canvas, generated
+  messynotes.db        # SQLite — this is the vault
   attachments/
-  exports/
+  snapshots/           # automatic, rolling
+  exports/             # on demand, plain text
 ```
 
-**SQLite is the operational source of truth.** The graph (typed, directed, traversed constantly), the event log, lenses, clusters and embeddings all want a transactional store with real indexes, and reconstructing a typed graph by parsing a folder of Markdown on every launch is a tax paid forever.
+One file *is* the vault. Backup, copy, "put it in Dropbox", and "move to the new laptop" are all one file operation.
 
-**The Markdown mirror is a first-class, continuously-written projection**, not an export command. It is what makes the vault portable, greppable, git-able and Obsidian-readable, and it is the disaster-recovery path.
+### 9.2 Schema sketch
 
-| | Native (SQLite) | Mirror (Markdown) |
-|---|---|---|
-| Typed edges | Yes | Degraded to wikilinks + frontmatter |
-| Event log | Yes | Not represented |
-| Clusters / lenses | Yes | Not represented |
-| Canvas layout | Yes, with typed edges and clusters | JSON Canvas, edges untyped |
-| Note text | Yes | Yes, verbatim |
-| Editable by other tools | No | Yes, with import (§9.4) |
-
-### 9.2 Item, as mirrored
-
-```markdown
----
-id: 01J7X8N5K9
-kind: task
-status: open
-created: 2026-08-25T09:14:02Z
-due: 2026-08-29
-project: api-rewrite
-links:
-  - {type: child-of, to: 01J7X8M2A1}
-  - {type: blocks,   to: 01J7X8P0Q4}
----
-Call the dentist about the referral
+```sql
+items       (id, kind, text, status, due, project_id, pinned,
+             x, y, created_at, modified_at, resolved_at)
+edges       (src, dst, type, source, created_at)
+events      (seq, t, item_id, op, from_val, to_val)     -- append-only
+projects    (id, parent_id, name, spun_out_of, created_at)
+clusters    (id, computed_at, score)
+cluster_members (cluster_id, item_id, confidence)
+lenses      (id, name, query, is_builtin)
+items_fts   (...)                                        -- FTS5 over text
+embeddings  (item_id, vec)
 ```
 
-Frontmatter carries current state so plain Markdown tools see something sane; wikilinks are mirrored into the body (`[[01J7X8M2A1]]`) so Obsidian's own graph and backlinks work.
+Two notes on the shape:
+
+- **`x, y` live on the item.** The canvas is one continuous plane (§4), so there is no canvas table and no per-day partition — a lens is a `WHERE` clause, not a different document.
+- **`edges.source`** records how an edge came to exist (`gesture` · `proximity` · `sweep` · `cluster`). Distinguishing an edge the user drew from one they merely accepted is what lets §6 learn from rejections, and lets the UI show inferred structure more quietly than stated structure.
 
 ### 9.3 Event log
 
-Append-only, in SQLite, and the **source of truth for time**: created, edited, linked, unlinked, due set, **due changed**, status changed, resolved, parked, archived, restored, project moved, broken out.
+Append-only, and the **source of truth for time**: created, edited, linked, unlinked, due set, **due changed**, status changed, resolved, parked, archived, restored, project moved, broken out.
 
 ```json
 {"t":"2026-08-25T09:14:02Z","item":"01J7X8N5K9","op":"due_changed","from":"2026-08-27","to":"2026-08-29"}
 ```
 
-This is what powers the calendar, the timeline, every temporal lens in §4.2, and time travel in §8. Per §2.5, an `edited` event records that an edit happened — not the prior text.
+This powers the calendar, the timeline, every temporal lens in §4.2, and time travel in §8. Per §2.5, an `edited` event records that an edit happened — not the prior text.
 
-### 9.4 Sync direction
+### 9.4 Durability and no lock-in
 
-- **DB → mirror** is continuous and automatic.
-- **Mirror → DB** is an explicit, watched import for users who want to edit in Obsidian. Round-trip is defined and lossy in known ways (an edge typed in MessyNotes and re-imported from a hand-edited file returns as `relates-to`), and the app says so plainly rather than silently degrading.
-- Conflicts resolve DB-wins by default, with the conflicting file preserved beside the original. Never silently overwrite a file a human just edited.
+Putting everything in a database means the durability and portability guarantees have to be made explicitly rather than inherited from the filesystem. Three mechanisms, all v0:
 
-### 9.5 Non-negotiables
+- **Rolling snapshots.** `VACUUM INTO` on a schedule — hourly while active, daily, weekly, with a retention policy. Cheap because the store is one file. Taking this seriously is the price of a database as the source of truth.
+- **Complete export, on demand.** One Markdown file per item with YAML frontmatter carrying state and edges, plus a JSON dump of the graph, projects and full event log. It carries **everything**, settled and parked items included.
+- **Re-import of an export.** The export is an exit, not a souvenir. It must reconstitute a working vault.
 
-- The mirror must be **complete enough to rebuild** a usable vault if the database is lost. That path is tested in CI on every release, not assumed.
-- The vault format is versioned from v0, with a migration path.
+Also: the schema is versioned from v0 with a migration path, migrations snapshot before running, and integrity is checked on open. There is never a cloud requirement.
 
----
+> The commitment is **no lock-in** — not *plain files as the live store*. Those were the same thing only while interoperability was a goal.
 
 ## 10. Screens
 
@@ -445,7 +431,7 @@ This is what powers the calendar, the timeline, every temporal lens in §4.2, an
 ## 11. Scope
 
 **v0 — Capture (nothing else matters if this is wrong)**
-Continuous canvas, items (three kinds), Tab/Enter structuring, kind inference, SQLite store, Markdown mirror, basic lenses, search.
+Continuous canvas, items (three kinds), Tab/Enter structuring, kind inference, the SQLite vault, snapshots and export, basic lenses, search.
 
 **v0.5 — Structure**
 Projects and sub-projects, milestones, the Sweep, typed links, settling and Parked, archive.
@@ -457,7 +443,7 @@ Project screen with all four tabs, event log surfaced as timeline and calendar, 
 Local embeddings, clustering suggestions, proximity-suggested links, duplicate detection, the §3.3 deferral conversation, learning from rejections.
 
 **v2 — Reach**
-Mobile quick-capture, vault sync, time-travel scrubber, Obsidian bidirectional import, plugin/API surface.
+Mobile quick-capture, vault sync, time-travel scrubber, plugin/API surface.
 
 ---
 
@@ -465,9 +451,9 @@ Mobile quick-capture, vault sync, time-travel scrubber, Obsidian bidirectional i
 
 - **Shell:** Tauri (Rust) or Electron desktop app. Local-first, file-system access, global hotkey. Desktop before mobile — capture on mobile is a v2 satellite, not the primary surface.
 - **UI:** TypeScript + React. Canvas rendered on a scene graph with virtualisation; evaluate `tldraw` and `React Flow` against a bespoke renderer. Benchmark: typed edges, clusters and ~20k items on one continuous plane with ~5k visible, since there is no longer a per-day partition to keep scenes small.
-- **Data:** SQLite (WAL, FTS5) as the operational store; a background writer maintaining the Markdown mirror; a file watcher for the optional import path.
+- **Data:** SQLite (WAL, FTS5) as the vault; a snapshot scheduler; an export/import path. No file watcher and no background projection writer — both existed only to serve interop.
 - **ML:** ONNX Runtime with a small sentence-embedding model, on-device.
-- **Testing:** a **mirror conformance suite** from day one — for every item, canvas and project, round-trip DB → mirror → rebuilt DB and assert equivalence on everything §9.1 marks as represented. The recovery path is a promise that breaks quietly.
+- **Testing:** an **export round-trip suite** from day one — export a populated vault, re-import into an empty database, assert equivalence on items, edges, events, projects and layout. Export is the user's exit, and an exit that quietly loses data is not one.
 
 ---
 
@@ -480,8 +466,8 @@ Mobile quick-capture, vault sync, time-travel scrubber, Obsidian bidirectional i
 | Clustering guesses wrong and erodes trust | Overlay only, no write access, remembers rejections, confidence-gated |
 | A continuous canvas becomes an unnavigable wall | §4.4 — soft day columns, fit-to-lens, zoom-dependent detail, generous default lens |
 | Sub-projects reproduce the bureaucracy of project trackers | Never required, roll up by default, depth soft-capped at 3, breakout instead of depth |
-| DB-as-truth loses the trust property of plain files | Mirror is continuous, complete enough to rebuild, and recovery is tested in CI |
-| Obsidian round-trip degrades silently | Losses are enumerated in §9.1 and stated in the UI, not discovered |
+| A database, not files, means portability is no longer free | Rolling snapshots, a complete and re-importable export, both tested in CI |
+| One file holds everything, so one corruption is total | WAL mode, integrity check on open, snapshot before every migration |
 | Scope. All of §10 is a large app. | v0 is *only* capture, and v0 must be independently pleasant to use |
 
 ---
@@ -491,7 +477,7 @@ Mobile quick-capture, vault sync, time-travel scrubber, Obsidian bidirectional i
 1. **Is "soft day columns" the right spatial strategy** for a continuous plane, or should the canvas be spatially free with lenses doing all the navigation work? (§4.4)
 2. **Are the breakout thresholds right,** and should breakout ever be automatic for a strand with almost no edges back to its parent? (§2.3.1)
 3. **How does a parked item resurface** — a date the user sets, a nudge when its project regains momentum, or only when they go looking?
-4. **Does the Markdown mirror carry every item, or only non-settled ones?** Everything is more honest; a mirror full of three-year-old chores is worse to browse in Obsidian.
+4. **When a second device arrives (v2), is sync file-level or operation-level?** Copying one SQLite file is trivial but last-writer-wins loses edits; replaying the event log is correct but is a real distributed-systems project. The event log already exists, which tilts the answer.
 5. **Should note edits be versioned at all?** §2.5 says no, which is clean, but it means an accidental overwrite is unrecoverable without OS-level backups. A short local undo history is a possible middle ground.
 6. **Retention defaults** — are 3 days (chores) and 30 days (orphan notes) right, or should they adapt to how much the user actually captures?
 7. **Multi-project membership** — still one project plus `relates-to` edges, or does nesting change the answer?
@@ -508,4 +494,4 @@ Mobile quick-capture, vault sync, time-travel scrubber, Obsidian bidirectional i
 | 4 | Per-day canvas or continuous? | **Continuous**, with day as one filter among many. One canvas code path; lenses do the rest. |
 | 5 | What can clustering change? | **Nothing.** Clusters are overlays with no write access to project, status, text or position. |
 | 6 | Can an unfinished task be retired? | **Never by the system.** Only Parked or Dropped by the user. Procrastination is not evidence of unimportance. |
-| 7 | How far do we bend for Obsidian? | **Not at all.** Native format is ours (SQLite + typed graph + event log); Obsidian interop is a continuously written Markdown mirror. |
+| 7 | How far do we bend for Obsidian? | **Dropped entirely (v0.3).** Interop was constraining the model and the storage layer for a benefit not being claimed. The vault is a single SQLite database; portability comes from a complete, re-importable export and durability from rolling snapshots. |

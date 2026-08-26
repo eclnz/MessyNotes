@@ -10,6 +10,6 @@ Three commitments:
 - **Clean content.** A note says one true thing. When it stops being true you edit it — the app never keeps competing versions or rewrites your words.
 - **Forget the residue, never the intent.** Finished one-off chores disappear from view. An open task never does, however long it has sat there.
 
-Everything lives on your machine. A typed, directed graph and a full event history drive the app, and a continuously written Markdown mirror keeps the vault portable, greppable and readable in Obsidian.
+Underneath is a typed, directed graph and a full event history, so the app can answer real questions: what is blocking this outcome, what did this project look like in June, which deadlines have quietly moved three times. Everything lives on your machine, in a single-file vault you can snapshot, copy, or export whole.
 
 **Status: pre-implementation.** The design is being worked out in [SPEC.md](SPEC.md).
