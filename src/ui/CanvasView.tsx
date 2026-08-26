@@ -159,7 +159,7 @@ export function CanvasView() {
 function ZoomBadge({ cam }: { cam: Camera }) {
   return (
     <div className="zoom-badge">
-      {Math.round(cam.zoom * 100)}%{cam.zoom < 0.5 ? " · graph" : ""}
+      {Math.round(cam.zoom * 100)}%{cam.zoom < 0.42 ? " · graph" : ""}
     </div>
   );
 }
