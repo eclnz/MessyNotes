@@ -1,6 +1,6 @@
 # MessyNotes — Product & Technical Spec
 
-*Status: draft v0.6 — for refinement, not implementation.*
+*Status: draft v0.7 — for refinement, not implementation.*
 
 ---
 
@@ -476,12 +476,64 @@ Storage is a port with two adapters from day one: **in-memory** (tests, and the 
 
 ### 12.3 Stack
 
-- **Shell:** Tauri (Rust) or Electron. Local-first, filesystem access, global hotkey. Desktop before mobile.
-- **UI:** TypeScript + React; canvas on a virtualised scene graph. Evaluate `tldraw` and `React Flow` against a bespoke renderer, benchmarked at ~20k items with ~5k visible and typed edges.
-- **Search:** an in-memory inverted index, rebuilt at load.
-- **ML:** ONNX Runtime, on-device, behind the embeddings port.
+Concrete choices, with the condition under which each should be revisited.
 
-### 12.4 Rules that protect the loop
+| Layer | Choice | Why | Revisit when |
+|---|---|---|---|
+| Shell | **Electron** | One Chromium on every platform. The canvas is the product, and per-platform webview differences are the last thing worth debugging on it. Mature global-shortcut, tray and auto-update story. | App size or cold start starts mattering, or mobile becomes real — then Tauri v2 |
+| Language | **TypeScript, strict** | One language across core, adapters and UI; no FFI boundary in the hot path | — |
+| UI chrome | **React** | Lens bar, inspector, Sweep, project screens — ordinary UI, well-served | — |
+| Canvas | **Bespoke Canvas 2D renderer** | See §12.5 | Never expected to; the interaction model is the product |
+| Hit-testing | **rbush** (R-tree) | Small, MIT, exactly this job | — |
+| UI state | **Zustand** | Small and unopinionated. The canvas does *not* read state through React | — |
+| Search | **MiniSearch** | In-memory inverted index with prefix and fuzzy, rebuilt at load | Past ~50k items, alongside the index cache (§9.5) |
+| Embeddings (v1.5) | **onnxruntime-node** + `bge-small-en-v1.5`, int8 | 384-dim, small, on-device, good enough for clustering suggestions | — |
+| Clustering (v1.5) | **Hand-rolled agglomerative** over a similarity matrix | ~100 lines at these sizes; HDBSCAN has no good JS implementation | — |
+| Build | **Vite** + `electron-vite` | Fast HMR for the chrome; the renderer is plain TS | — |
+| Lint/format | **Biome** | One fast tool instead of two | — |
+| Tests | **Vitest**, **fast-check**, **Playwright** | Unit, property-based invariants, and a thin end-to-end layer | — |
+| Packaging | **electron-builder** + `electron-updater` | — | — |
+
+Two deliberate non-choices: no state-sync library, no ORM. Neither has anything to do with the problem.
+
+### 12.4 Module layout
+
+```
+src/
+  core/          # PURE. Imports nothing outside core/.
+    model.ts       types
+    weight.ts urgency.ts settle.ts
+    infer.ts cluster.ts breakout.ts
+  store/
+    port.ts        the storage interface
+    memory.ts      adapter — tests
+    vault.ts       adapter — month files + history log
+    index.ts       in-memory index: id map, adjacency, rbush, MiniSearch
+  commands/      one file per command; the only writers in the system
+  canvas/        renderer, camera, hit-testing, text-editor overlay
+  ui/            React chrome
+  main/          Electron main: window, global hotkey, filesystem
+```
+
+`core/` importing nothing is enforced by a dependency rule in CI, not by discipline. It is the property that keeps the rules in this document testable without a vault, a clock or a screen.
+
+### 12.5 Why the canvas is bespoke
+
+The obvious libraries do not fit:
+
+- **DOM or SVG nodes** die somewhere around one to two thousand transformed elements. The target is ~5,000 visible.
+- **React Flow** is MIT and models typed edges well, but renders nodes as DOM and inherits that ceiling.
+- **tldraw** is an excellent whiteboard editor with its own document model, which this app would spend its life fighting — and its licence is not plain MIT, so commercial terms need checking before it goes anywhere near the core.
+
+So: **Canvas 2D with a scene graph and viewport culling.** The design already pays for the performance strategy — §4.4's zoom-dependent detail means items collapse to weighted dots exactly when node count explodes, which is precisely when per-item text rendering would have become the bottleneck.
+
+Three implementation notes that matter more than the framework choice:
+
+- **Two layers.** Edges and unselected items render to an offscreen canvas that is only redrawn when the scene or camera changes; selection, hover and drag redraw per frame on top.
+- **Text editing is a DOM overlay.** A single `contenteditable` positioned over the item being edited. Only one is ever live, and IME, spellcheck, selection and accessibility all come free — none of which are worth reimplementing on canvas.
+- **Inline Markdown does not render on the canvas in v0.** Bold and italic inside `fillText` means hand-rolled span layout. Canvas shows plain text; the inspector renders full Markdown in DOM. This is a real constraint, not an oversight.
+
+### 12.6 Rules that protect the loop
 
 - **v0 ships with no migrations at all**, and no persisted derived state to invalidate.
 - Fixture vaults are a couple of committed NDJSON files — one line per item, so a diff shows exactly which items a change touched.
@@ -534,3 +586,4 @@ Storage is a port with two adapters from day one: **in-memory** (tests, and the 
 | 8 | Commit to a SQLite schema now? | **No (v0.4).** A relational schema is a commitment the model has not earned yet. The vault is an append-only event log with in-memory projections; SQLite returns later as a derived, rebuildable index — at which point a schema change is a rebuild, not a migration. |
 | 9 | Is an event-sourced vault worth it? | **No (v0.5).** One item, one file, attributes in frontmatter; the filesystem is the database. History becomes a separate append-only log that is never read to build state — which drops projections, compaction, snapshots and replay in one move. |
 | 10 | One file per item? | **No (v0.6).** The unit of storage is not the unit of thought. Records are grouped one file per creation month — immutable grouping key, so nothing ever migrates between files; ~36 files for three years instead of 20,000; capture stays an append. |
+| 11 | Which shell, and which canvas library? | **Electron, and none (v0.7).** One Chromium beats per-platform webviews when the canvas *is* the product; Tauri v2 is the migration if size or mobile ever matters, and the storage port is what keeps that a swap rather than a rewrite. The canvas is a bespoke Canvas 2D renderer — the node ceiling and the interaction model both rule out the obvious libraries. |
