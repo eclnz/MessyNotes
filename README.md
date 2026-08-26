@@ -10,6 +10,6 @@ Three commitments:
 - **Clean content.** A note says one true thing. When it stops being true you edit it — the app never keeps competing versions or rewrites your words.
 - **Forget the residue, never the intent.** Finished one-off chores disappear from view. An open task never does, however long it has sat there.
 
-Underneath is a typed, directed graph and a full event history, so the app can answer real questions: what is blocking this outcome, what did this project look like in June, which deadlines have quietly moved three times. A vault is an append-only log of plain text on your machine — no database, no schema, no cloud.
+Underneath is a typed, directed graph and a full history of when things changed, so the app can answer real questions: what is blocking this outcome, what did this project look like in June, which deadlines have quietly moved three times. A vault is a folder of plain Markdown files on your machine — one file per thought, no database, no schema, no cloud.
 
 **Status: pre-implementation.** The design is being worked out in [SPEC.md](SPEC.md).
