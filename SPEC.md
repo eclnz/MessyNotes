@@ -1,6 +1,6 @@
 # MessyNotes — Product & Technical Spec
 
-*Status: draft v0.5 — for refinement, not implementation.*
+*Status: draft v0.6 — for refinement, not implementation.*
 
 ---
 
@@ -120,7 +120,7 @@ This is the retention model in one sentence: **the graph decides what was worth 
 
 A note has no status and no history of superseded versions. There is exactly one current text, and correcting it means editing it.
 
-- Editing a note **rewrites its file**, so the previous wording is gone by construction. The history log records that an edit happened and when, with no payload — it never carries text. Time travel (§8) reconstructs the *shape* of the graph on a past date, not the wording of a note on that date.
+- Editing a note **rewrites its record in place**, so the previous wording is retained nowhere. The history log records that an edit happened and when, with no payload — it never carries text. Time travel (§8) reconstructs the *shape* of the graph on a past date, not the wording of a note on that date.
 - **Duplicate detection suggests; it never merges.** When two items look like the same thought, the app surfaces them side by side and offers *keep this one* / *keep that one* / *open both to edit*. Text is never concatenated, summarised or rewritten by the system.
 - The same applies to clustering (§6) and to the Sweep: they move items between *groups*, never between *texts*.
 
@@ -354,71 +354,66 @@ A graph view that draws untyped edges is a poster — pretty, and unable to answ
 
 ## 9. Storage
 
-**One item, one file.** State lives in plain files with attributes in frontmatter, and the filesystem is the database.
+Plain text files, grouped. The filesystem is the database, but the unit of storage is **not** the unit of thought — one file per one-line note is thousands of syscalls at startup and a 4KB block holding forty bytes.
 
-The v0.4 draft made an append-only log the source of truth, with state as a replayed projection. That was over-built, and the mistake was a specific one: the log is genuinely needed — but for **history**, not for **state**. Conflating the two dragged in projections, compaction, snapshot versioning and replay determinism to solve a problem that files simply do not have. Separating them removes all four.
+Items are grouped into **one file per calendar month of creation**.
 
 ### 9.1 Shape
 
 ```
 vault/
-  items/2026/08/01J7X8N5K9-call-dentist.md
-  projects/api-rewrite.md
+  items/2026-07.ndjson
+  items/2026-08.ndjson      # the hot file; today's capture appends here
+  projects.ndjson
   history.ndjson
   attachments/
 ```
 
-- **Files are authoritative.** Everything about an item is in its file.
-- **`history.ndjson` is append-only and is never read to construct state.** It exists so the calendar, the timeline and the temporal lenses can answer "when did this change" — created, edited, linked, status changed, **due changed**, resolved, parked, archived, moved. Losing it loses history, not data.
+Three years of heavy use is roughly 36 item files, not 20,000. A month file at 50 items a day is about 300KB — trivial to read, trivial to rewrite.
 
-Items are sharded by year and month to keep directory sizes sane. The path is a convenience; the `id` in frontmatter is the identity, and filenames are never rewritten when text changes.
+**The grouping key is the creation month, and creation month never changes.** That is the whole reason it is the right key: an item never migrates between files, so there is no rebalancing, no churn, and no class of bug where an edit moves a record and something else still points at the old place. Files roll early if one exceeds ~2MB or ~5,000 items.
 
-### 9.2 The item file
+> This is a storage detail and **not** a return to per-day canvases (§4). The canvas is still one continuous plane; how records are packed on disk has nothing to do with what the user sees.
 
-```markdown
----
-id: 01J7X8N5K9
-kind: task
-status: open
-created: 2026-08-25T09:14:02Z
-modified: 2026-08-25T09:14:02Z
-due: 2026-08-29
-project: api-rewrite
-pos: [1840, -320]
-pinned: false
-links:
-  - {type: child-of, to: 01J7X8M2A1, source: gesture}
-  - {type: blocks,   to: 01J7X8P0Q4, source: sweep}
----
-Call the dentist about the referral
+### 9.2 A record
+
+One item per line, so a line is a record and a diff is one changed line per changed item:
+
+```json
+{"id":"01J7X8N5K9","kind":"task","status":"open","text":"Call the dentist about the referral","created":"2026-08-25T09:14:02Z","modified":"2026-08-25T09:14:02Z","due":"2026-08-29","project":"api-rewrite","pos":[1840,-320],"pinned":false,"links":[{"type":"child-of","to":"01J7X8M2A1","source":"gesture"},{"type":"blocks","to":"01J7X8P0Q4","source":"sweep"}]}
 ```
 
-Editing a note rewrites its file, so **the previous wording is gone by construction** — §2.5 becomes a property of the storage layer instead of a rule something has to enforce.
+Item `text` is still Markdown — the vault stays plain text and greppable (`grep dentist vault/items/*.ndjson`), and a fixture is a file you can read and hand-edit. Edges live on the source item; backlinks and the graph are built in one pass at load, and a link whose target no longer exists is dropped at load and noted in history.
 
-Edges are stored on the source item. Backlinks and the whole graph are built in one pass at load. A link whose target no longer exists is dropped at load and noted in history.
+`history.ndjson` is unchanged from v0.5: append-only, **never read to construct state**, carrying only *when* things changed — created, edited, linked, status changed, **due changed**, resolved, parked, archived, moved. No payload on `edited`, so no wording is retained anywhere but the record itself.
 
-### 9.3 No migrations — for a simpler reason than last draft
+### 9.3 Read and write paths
 
-The entire compatibility surface is a set of frontmatter keys, and the parser is tolerant by contract:
+| Operation | Cost |
+|---|---|
+| **Create** | Append one line to the current month file. No rewrite — capture is the hot path and stays O(1). |
+| **Edit, move, complete** | Rewrite that item's month file, debounced and atomic (temp file, then rename). |
+| **Delete** | Rewrite the month file without the line. |
+| **Any of the above** | Append one line to `history.ndjson`. |
+| **Startup** | Read ~36 files, parse lines, build the in-memory index — id map, adjacency, inverted index for search. Tens of milliseconds. |
 
-- **Unknown keys are preserved, never dropped.** A build that reads a file written by a newer build must round-trip fields it does not understand. This is the single rule that makes switching branches safe, and it is worth a test of its own.
+Debouncing coalesces a burst into one rewrite per affected file: dragging ten items around writes once, not ten times. Writes to a file are serialised through a single writer, so two edits in the same month never race.
+
+### 9.4 No migrations
+
+The compatibility surface is the set of keys on a record, and the parser is tolerant by contract:
+
+- **Unknown keys are preserved, never dropped.** A build reading a record written by a newer build must round-trip fields it does not understand. This is the single rule that makes switching branches safe, and it is worth a test of its own.
 - **Missing keys take defaults.** Adding a field is a code change, not a data change.
-- **Renamed keys get a read-time alias**, and files are rewritten lazily when the item is next touched. Nothing sweeps the vault.
+- **Renamed keys get a read-time alias**, and records are rewritten lazily when their file is next written. Nothing sweeps the vault.
 
-### 9.4 Reading and writing
+### 9.5 What this costs, and when it stops being enough
 
-- **Startup:** read every item file in parallel and build the in-memory index — id map, adjacency, inverted index for search. At 20k items of roughly 1KB this is tens of megabytes; the cost is syscalls rather than bytes, and they parallelise well.
-- **Writing:** only the file that changed, debounced, written atomically (temp file, then rename). A keystroke never touches more than one file.
-- **The index is never persisted in v0.** It is derived, cheap and disposable: no cache invalidation, nothing to migrate, and a corrupted index is fixed by restarting.
+- **A torn write loses a month, not an item.** Mitigated by atomic rename, and bounded by the fact that `history.ndjson` shows what was in flight. This is the real price of grouping, and it is worth paying at 36 files instead of 20,000.
+- **The index is never persisted.** Derived, cheap, disposable: no cache invalidation, nothing to migrate, and a bad index is fixed by restarting.
+- **Past roughly 50k items**, or if cold start exceeds a second, persist the index as a cache — one file, or SQLite — still derived from the records, still disposable, rebuilt whenever it looks stale.
 
-### 9.5 When this stops being enough
-
-Two thresholds, neither of them close:
-
-- **Cold start past about a second** — realistically somewhere north of 50k items. The fix is to persist the index as a cache (one file, or SQLite), still derived from the files, still disposable, rebuilt whenever it looks stale.
-- **Many-small-files sync.** Consumer file sync handles tens of thousands of tiny files poorly. That is a v2 argument about the sync mechanism, not about the store — and the honest cost to note now is that a vault of one-line notes uses far more disk in filesystem blocks than in text.
-
-The rule that survives either: **files are truth, everything else is a cache.**
+The rule that survives all of it: **records are truth, everything else is a cache.**
 
 ## 10. Screens
 
@@ -441,7 +436,7 @@ The rule that survives either: **files are truth, everything else is a cache.**
 ## 11. Scope
 
 **v0 — Capture (nothing else matters if this is wrong)**
-Continuous canvas, items (three kinds), Tab/Enter structuring, kind inference, the file-per-item vault and history log, the in-memory index, basic lenses, search.
+Continuous canvas, items (three kinds), Tab/Enter structuring, kind inference, the month-grouped record vault and history log, the in-memory index, basic lenses, search.
 
 **v0.5 — Structure**
 Projects and sub-projects, milestones, the Sweep, typed links, settling and Parked, archive.
@@ -466,12 +461,12 @@ Written for iteration speed. The parts most likely to change should be the cheap
 ```
 UI (React) ──→ selectors ──→ in-memory index ←── loaded from item files
                                   ↑
-commands ──→ domain core (pure) ──┴──→ write one file  +  append history line
+commands ──→ domain core (pure) ──┴──→ write one month file  +  append history line
 ```
 
 - **The domain core is pure.** Weight, urgency, settling eligibility, kind inference, breakout thresholds, cluster scoring, the deferral conversation — every interesting rule in this document is a pure function over plain data. No I/O, no storage, no clock. It is testable with no fixtures and no database, which is where most of the development speed comes from.
 - **Time is an input.** `now` is passed in, never read inside the core. Otherwise decay (§3) and urgency (§7) can only be tested by waiting.
-- **Every mutation is a command** → validated by the core → applied to the index → writes exactly one file and appends one history line. One code path for all writes.
+- **Every mutation is a command** → validated by the core → applied to the index → touches exactly one item file and appends one history line. One code path for all writes.
 - **Undo is an in-session stack of inverse commands.** Not replay, not history rewind — the history log is a record, not a mechanism.
 - **The UI never touches storage.** It reads selectors over the index.
 
@@ -489,8 +484,8 @@ Storage is a port with two adapters from day one: **in-memory** (tests, and the 
 ### 12.4 Rules that protect the loop
 
 - **v0 ships with no migrations at all**, and no persisted derived state to invalidate.
-- Fixture vaults are committed directories of small Markdown files — readable in a diff, editable by hand, greppable.
-- **A round-trip test for unknown frontmatter keys**, since that is the only thing standing between two branches and a corrupted vault.
+- Fixture vaults are a couple of committed NDJSON files — one line per item, so a diff shows exactly which items a change touched.
+- **A round-trip test for unknown record keys**, since that is the only thing standing between two branches and a corrupted vault.
 - `--vault <path>` and `--fresh` flags. Never one implicit dev vault.
 - CI: pure-core unit tests; index-rebuild determinism (same files → same index); atomic-write crash test (kill mid-write, assert no truncated file).
 
@@ -503,10 +498,10 @@ Storage is a port with two adapters from day one: **in-memory** (tests, and the 
 | Clustering guesses wrong and erodes trust | Overlay only, no write access, remembers rejections, confidence-gated |
 | A continuous canvas becomes an unnavigable wall | §4.4 — soft day columns, fit-to-lens, zoom-dependent detail, generous default lens |
 | Sub-projects reproduce the bureaucracy of project trackers | Never required, roll up by default, depth soft-capped at 3, breakout instead of depth |
-| Cold start scales with item count | Parallel reads; a persisted index cache when it exceeds ~1s (§9.5) |
-| Tens of thousands of tiny files sync badly | A v2 sync-mechanism problem, not a store problem; noted rather than designed around now |
-| The history log is not authoritative, so losing it loses the timeline | Accepted deliberately — history is a record, not the data; it is append-only and cheap to back up |
-| Two branches writing incompatible frontmatter | Unknown keys are preserved on round-trip, with a dedicated test |
+| A torn write costs a month of records, not one item | Atomic temp-and-rename; `history.ndjson` shows what was in flight |
+| Cold start scales with item count | ~36 files for three years; a persisted index cache past ~50k items (§9.5) |
+| The history log is not authoritative, so losing it loses the timeline | Accepted deliberately — history is a record, not the data; append-only and cheap to back up |
+| Two branches writing incompatible records | Unknown keys are preserved on round-trip, with a dedicated test |
 | Scope. All of §10 is a large app. | v0 is *only* capture, and v0 must be independently pleasant to use |
 
 ---
@@ -516,11 +511,12 @@ Storage is a port with two adapters from day one: **in-memory** (tests, and the 
 1. **Is "soft day columns" the right spatial strategy** for a continuous plane, or should the canvas be spatially free with lenses doing all the navigation work? (§4.4)
 2. **Are the breakout thresholds right,** and should breakout ever be automatic for a strand with almost no edges back to its parent? (§2.3.1)
 3. **How does a parked item resurface** — a date the user sets, a nudge when its project regains momentum, or only when they go looking?
-4. **Sync conflict semantics (v2).** File-per-item makes ordinary file sync viable, and conflicts collapse to one case: two devices editing the same item. Last-writer-wins loses words. Is "here are both, you pick" honest enough, or does item text want a CRDT?
+4. **Sync conflict semantics (v2).** Grouping makes conflicts coarser: two devices active in the same month collide on the same file even when they touched different items, so plain file sync is no longer enough. Merging line-wise by `id` is straightforward; the genuinely ambiguous case is still two devices editing one item's text. Is "here are both, you pick" honest enough, or does item text want a CRDT?
 5. **Should note edits be versioned at all?** §2.5 says no, which is clean, but it means an accidental overwrite is unrecoverable without OS-level backups. A short local undo history is a possible middle ground.
 6. **Retention defaults** — are 3 days (chores) and 30 days (orphan notes) right, or should they adapt to how much the user actually captures?
 7. **Multi-project membership** — still one project plus `relates-to` edges, or does nesting change the answer?
 8. **At what item count does a persisted index cache earn its place** — and is it one serialised file or SQLite at that point?
+9. **Is the calendar month the right grouping window?** It is chosen because creation month is immutable and the arithmetic is easy. A fixed record count would keep file sizes even, at the cost of a mapping nobody can guess from a filename.
 
 ---
 
@@ -537,3 +533,4 @@ Storage is a port with two adapters from day one: **in-memory** (tests, and the 
 | 7 | How far do we bend for Obsidian? | **Dropped entirely (v0.3).** Interop was constraining the model and the storage layer for a benefit not being claimed. The vault is a single SQLite database; portability comes from a complete, re-importable export and durability from rolling snapshots. |
 | 8 | Commit to a SQLite schema now? | **No (v0.4).** A relational schema is a commitment the model has not earned yet. The vault is an append-only event log with in-memory projections; SQLite returns later as a derived, rebuildable index — at which point a schema change is a rebuild, not a migration. |
 | 9 | Is an event-sourced vault worth it? | **No (v0.5).** One item, one file, attributes in frontmatter; the filesystem is the database. History becomes a separate append-only log that is never read to build state — which drops projections, compaction, snapshots and replay in one move. |
+| 10 | One file per item? | **No (v0.6).** The unit of storage is not the unit of thought. Records are grouped one file per creation month — immutable grouping key, so nothing ever migrates between files; ~36 files for three years instead of 20,000; capture stays an append. |
