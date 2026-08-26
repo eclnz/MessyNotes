@@ -1,6 +1,6 @@
 # MessyNotes — Product & Technical Spec
 
-*Status: draft v0.3 — for refinement, not implementation.*
+*Status: draft v0.4 — for refinement, not implementation.*
 
 ---
 
@@ -120,7 +120,7 @@ This is the retention model in one sentence: **the graph decides what was worth 
 
 A note has no status and no history of superseded versions. There is exactly one current text, and correcting it means editing it.
 
-- The event log records **that** a note was edited and when. It does not store the previous text. Time-travel (§8) reconstructs the *shape* of the graph on a past date, not the wording of a note on that date.
+- What survives permanently is **that** a note was edited and when — not what it said. (An `item_edited` event carries the new text so state can be rebuilt; compaction, §9.4, drops superseded wordings, which is where this promise is actually enforced.) Time travel (§8) reconstructs the *shape* of the graph on a past date, not the wording of a note on that date.
 - **Duplicate detection suggests; it never merges.** When two items look like the same thought, the app surfaces them side by side and offers *keep this one* / *keep that one* / *open both to edit*. Text is never concatenated, summarised or rewritten by the system.
 - The same applies to clustering (§6) and to the Sweep: they move items between *groups*, never between *texts*.
 
@@ -354,61 +354,74 @@ A graph view that draws untyped edges is a poster — pretty, and unable to answ
 
 ## 9. Storage
 
-The format is ours, designed for the graph. Everything the app does constantly — typed traversal, temporal lenses, clustering, full-text search — wants a transactional store with real indexes. Reconstructing a typed graph by parsing a folder of text files on every launch is a tax paid forever, for a benefit no longer being claimed.
+**Constraint added in v0.4: the schema must not be a commitment.** Fixing a relational schema before the model has settled means a migration on every branch, dev databases that do not match the code, and a class of bug that has nothing to do with the product. Early-stage schema churn is a tax on exactly the phase that should be cheapest.
 
-### 9.1 The vault
+So the storage layer is arranged so that **there is nothing to migrate**.
+
+### 9.1 The log is the store
+
+The app already needs an append-only event log — it is the source of truth for time (§4.2, §8, §10). In v0 it is the source of truth for *everything*, and the only thing persisted.
 
 ```
 vault/
-  messynotes.db        # SQLite — this is the vault
+  log.ndjson           # append-only — this is the vault
+  snapshots/           # projection dumps; disposable
   attachments/
-  snapshots/           # automatic, rolling
-  exports/             # on demand, plain text
 ```
 
-One file *is* the vault. Backup, copy, "put it in Dropbox", and "move to the new laptop" are all one file operation.
+Every state change is an event appended to the log. Current state — items, edges, projects, clusters — is a **projection**: an in-memory structure rebuilt by replaying the log.
 
-### 9.2 Schema sketch
+What that buys:
 
-```sql
-items       (id, kind, text, status, due, project_id, pinned,
-             x, y, created_at, modified_at, resolved_at)
-edges       (src, dst, type, source, created_at)
-events      (seq, t, item_id, op, from_val, to_val)     -- append-only
-projects    (id, parent_id, name, spun_out_of, created_at)
-clusters    (id, computed_at, score)
-cluster_members (cluster_id, item_id, confidence)
-lenses      (id, name, query, is_builtin)
-items_fts   (...)                                        -- FTS5 over text
-embeddings  (item_id, vec)
-```
+| Problem | Why it disappears |
+|---|---|
+| Migrations on every schema change | There is no schema. There is an event vocabulary, and it grows additively. |
+| Reshaping state | A code change to the projection, not a data migration. Change it and restart; the log is untouched. |
+| Branch switching breaking the dev vault | Two builds with different projections read the same log. |
+| Unreadable fixtures | A test vault is a few dozen lines of NDJSON, diffable in review and editable by hand. |
+| Lock-in | The vault is already plain text. No export machinery needed to make that true. |
 
-Two notes on the shape:
+Time travel (§8), undo, and the timeline (§10) also stop being three features and become one mechanism — and they were required anyway, which is what makes the marginal cost of this approach small.
 
-- **`x, y` live on the item.** The canvas is one continuous plane (§4), so there is no canvas table and no per-day partition — a lens is a `WHERE` clause, not a different document.
-- **`edges.source`** records how an edge came to exist (`gesture` · `proximity` · `sweep` · `cluster`). Distinguishing an edge the user drew from one they merely accepted is what lets §6 learn from rejections, and lets the UI show inferred structure more quietly than stated structure.
-
-### 9.3 Event log
-
-Append-only, and the **source of truth for time**: created, edited, linked, unlinked, due set, **due changed**, status changed, resolved, parked, archived, restored, project moved, broken out.
+### 9.2 Events
 
 ```json
-{"t":"2026-08-25T09:14:02Z","item":"01J7X8N5K9","op":"due_changed","from":"2026-08-27","to":"2026-08-29"}
+{"seq":412,"t":"2026-08-25T09:14:02Z","op":"item_created","id":"01J7X8N5K9","kind":"task","text":"Call the dentist"}
+{"seq":413,"t":"2026-08-25T09:14:40Z","op":"edge_added","src":"01J7X8N5K9","dst":"01J7X8M2A1","type":"child-of","source":"gesture"}
+{"seq":414,"t":"2026-08-29T11:02:10Z","op":"due_changed","id":"01J7X8N5K9","from":"2026-08-27","to":"2026-08-29"}
 ```
 
-This powers the calendar, the timeline, every temporal lens in §4.2, and time travel in §8. Per §2.5, an `edited` event records that an edit happened — not the prior text.
+The event vocabulary is the **only** compatibility surface in the system, so it gets the discipline a schema would otherwise have consumed:
 
-### 9.4 Durability and no lock-in
+- Events are **immutable**. History is never rewritten.
+- Fields are **added, never repurposed**. An `op` name means one thing forever; a changed meaning is a new op.
+- **Unknown ops are preserved, never dropped.** An older build must not silently rewrite a log it does not fully understand — the vault header carries a `format_version`, and a build that finds a newer one opens read-only and says so.
+- A renamed op gets a **read-time upcaster**. The log stays as written.
+- **Compaction (§9.4) is the only operation that removes anything**, and it is explicit.
 
-Putting everything in a database means the durability and portability guarantees have to be made explicitly rather than inherited from the filesystem. Three mechanisms, all v0:
+### 9.3 Snapshots and startup
 
-- **Rolling snapshots.** `VACUUM INTO` on a schedule — hourly while active, daily, weekly, with a retention policy. Cheap because the store is one file. Taking this seriously is the price of a database as the source of truth.
-- **Complete export, on demand.** One Markdown file per item with YAML frontmatter carrying state and edges, plus a JSON dump of the graph, projects and full event log. It carries **everything**, settled and parked items included.
-- **Re-import of an export.** The export is an exit, not a souvenir. It must reconstitute a working vault.
+Replaying a year of events on every launch is not acceptable, so the projection is snapshotted periodically. Startup loads the newest snapshot and replays the tail.
 
-Also: the schema is versioned from v0 with a migration path, migrations snapshot before running, and integrity is checked on open. There is never a cloud requirement.
+Snapshots are **disposable and stamped with the projection version**. A snapshot written by a different build is discarded and rebuilt, never trusted — which is precisely what makes switching branches safe. Rebuild-from-scratch is always available, is a first-class command in the app rather than a recovery script, and is tested in CI.
 
-> The commitment is **no lock-in** — not *plain files as the live store*. Those were the same thing only while interoperability was a goal.
+### 9.4 Compaction
+
+One honest consequence of the design: because `item_edited` must carry the new text for the projection to rebuild, an uncompacted log accumulates **every past wording of every note** — exactly the accumulation §2.5 rejects.
+
+Compaction resolves it, and runs periodically and on demand:
+
+- Superseded text payloads are dropped. **The edit event survives with its timestamp and no payload** — so the *fact* of the edit remains, the wording does not. This is §2.5 enforced at the storage layer rather than merely promised at the UI.
+- Events for deleted items past their 30-day tombstone are removed.
+- Everything the timeline, the calendar and time travel read is preserved by construction.
+
+Compaction snapshots first, and it is the reason "the log is the store" does not mean "the log grows forever".
+
+### 9.5 When SQLite arrives
+
+Not in v0. It arrives when the projection outgrows memory or the queries outgrow array scans — realistically, full-text search past ~20k items, or graph traversals that need real indexes.
+
+When it does, it arrives as a **derived index built from the log: disposable, rebuildable, never authoritative.** Which means the migration problem never comes back. A schema change to a derived index is a delete-and-rebuild, not a migration, and it can happen on a branch without touching anyone's data. If the index and the log ever disagree, the log wins.
 
 ## 10. Screens
 
@@ -431,7 +444,7 @@ Also: the schema is versioned from v0 with a migration path, migrations snapshot
 ## 11. Scope
 
 **v0 — Capture (nothing else matters if this is wrong)**
-Continuous canvas, items (three kinds), Tab/Enter structuring, kind inference, the SQLite vault, snapshots and export, basic lenses, search.
+Continuous canvas, items (three kinds), Tab/Enter structuring, kind inference, the append-only log vault with in-memory projections and snapshots, basic lenses, search.
 
 **v0.5 — Structure**
 Projects and sub-projects, milestones, the Sweep, typed links, settling and Parked, archive.
@@ -447,15 +460,40 @@ Mobile quick-capture, vault sync, time-travel scrubber, plugin/API surface.
 
 ---
 
-## 12. Technical direction (proposed)
+## 12. Architecture
 
-- **Shell:** Tauri (Rust) or Electron desktop app. Local-first, file-system access, global hotkey. Desktop before mobile — capture on mobile is a v2 satellite, not the primary surface.
-- **UI:** TypeScript + React. Canvas rendered on a scene graph with virtualisation; evaluate `tldraw` and `React Flow` against a bespoke renderer. Benchmark: typed edges, clusters and ~20k items on one continuous plane with ~5k visible, since there is no longer a per-day partition to keep scenes small.
-- **Data:** SQLite (WAL, FTS5) as the vault; a snapshot scheduler; an export/import path. No file watcher and no background projection writer — both existed only to serve interop.
-- **ML:** ONNX Runtime with a small sentence-embedding model, on-device.
-- **Testing:** an **export round-trip suite** from day one — export a populated vault, re-import into an empty database, assert equivalence on items, edges, events, projects and layout. Export is the user's exit, and an exit that quietly loses data is not one.
+Written for iteration speed. The parts most likely to change should be the cheapest to change.
 
----
+### 12.1 Layers
+
+```
+UI (React) ──→ selectors ──→ projection (in memory)
+                                  ↑
+commands ──→ domain core (pure) ──→ events ──→ log (append-only)
+```
+
+- **The domain core is pure.** Weight, urgency, settling eligibility, kind inference, breakout thresholds, cluster scoring, the deferral conversation — every interesting rule in this document is a pure function over plain data. No I/O, no storage, no clock. It is testable with no fixtures and no database, which is where most of the development speed comes from.
+- **Time is an input.** `now` is passed in, never read inside the core. Otherwise decay (§3) and urgency (§7) can only be tested by waiting.
+- **Every mutation is a command** → validated by the core → emits events → appended to the log → applied to the projection. One code path for all writes. Undo is the inverse event, time travel is a replay to sequence *N*, and the timeline is the log rendered.
+- **The UI never touches storage.** It reads selectors over the projection.
+
+### 12.2 Ports
+
+Storage is a port with two adapters from day one: **in-memory** (tests, and the fastest dev loop) and **log-backed** (the app). SQLite later is a third adapter, not a rewrite. Embeddings are a port too — a stub returning fixed vectors keeps clustering testable offline and in CI.
+
+### 12.3 Stack
+
+- **Shell:** Tauri (Rust) or Electron. Local-first, filesystem access, global hotkey. Desktop before mobile.
+- **UI:** TypeScript + React; canvas on a virtualised scene graph. Evaluate `tldraw` and `React Flow` against a bespoke renderer, benchmarked at ~20k items with ~5k visible and typed edges.
+- **Search:** an in-memory inverted index in v0; SQLite FTS5 when §9.5 triggers.
+- **ML:** ONNX Runtime, on-device, behind the embeddings port.
+
+### 12.4 Rules that protect the loop
+
+- **v0 ships with no migrations at all.** If a change needs a migration, it belongs to a derived index, not to the log.
+- Fixture vaults are committed NDJSON — small, readable in a diff, hand-editable.
+- `--vault <path>` and `--fresh` flags. Never one implicit dev database.
+- CI: pure-core unit tests; **projection determinism** (same log → same projection); rebuild-from-scratch equivalence; and a compaction test asserting the timeline is unchanged and no superseded text survives.
 
 ## 13. Risks
 
@@ -466,8 +504,9 @@ Mobile quick-capture, vault sync, time-travel scrubber, plugin/API surface.
 | Clustering guesses wrong and erodes trust | Overlay only, no write access, remembers rejections, confidence-gated |
 | A continuous canvas becomes an unnavigable wall | §4.4 — soft day columns, fit-to-lens, zoom-dependent detail, generous default lens |
 | Sub-projects reproduce the bureaucracy of project trackers | Never required, roll up by default, depth soft-capped at 3, breakout instead of depth |
-| A database, not files, means portability is no longer free | Rolling snapshots, a complete and re-importable export, both tested in CI |
-| One file holds everything, so one corruption is total | WAL mode, integrity check on open, snapshot before every migration |
+| Event sourcing is more upfront machinery than writing state to disk | The log is required regardless (§8, §10); the marginal cost is the projection |
+| An uncompacted log retains every past wording of every note | Compaction (§9.4) drops superseded text and keeps the fact of the edit |
+| Replaying a long log makes startup slow | Snapshots plus tail replay; full rebuild tested in CI but off the hot path |
 | Scope. All of §10 is a large app. | v0 is *only* capture, and v0 must be independently pleasant to use |
 
 ---
@@ -477,10 +516,11 @@ Mobile quick-capture, vault sync, time-travel scrubber, plugin/API surface.
 1. **Is "soft day columns" the right spatial strategy** for a continuous plane, or should the canvas be spatially free with lenses doing all the navigation work? (§4.4)
 2. **Are the breakout thresholds right,** and should breakout ever be automatic for a strand with almost no edges back to its parent? (§2.3.1)
 3. **How does a parked item resurface** — a date the user sets, a nudge when its project regains momentum, or only when they go looking?
-4. **When a second device arrives (v2), is sync file-level or operation-level?** Copying one SQLite file is trivial but last-writer-wins loses edits; replaying the event log is correct but is a real distributed-systems project. The event log already exists, which tilts the answer.
+4. **Sync conflict semantics (v2).** A log-backed store makes operation-level sync the obvious mechanism — merge two logs by sequence and replay. The open part is conflict semantics: two devices editing one note's text is the only genuinely ambiguous case, and last-writer-wins loses words. Is a CRDT for item text worth it, or is "here are both, you pick" honest enough?
 5. **Should note edits be versioned at all?** §2.5 says no, which is clean, but it means an accidental overwrite is unrecoverable without OS-level backups. A short local undo history is a possible middle ground.
 6. **Retention defaults** — are 3 days (chores) and 30 days (orphan notes) right, or should they adapt to how much the user actually captures?
 7. **Multi-project membership** — still one project plus `relates-to` edges, or does nesting change the answer?
+8. **Compaction and snapshot cadence** — how often, and how much log tail is worth keeping uncompacted for the sake of a longer undo history?
 
 ---
 
@@ -495,3 +535,4 @@ Mobile quick-capture, vault sync, time-travel scrubber, plugin/API surface.
 | 5 | What can clustering change? | **Nothing.** Clusters are overlays with no write access to project, status, text or position. |
 | 6 | Can an unfinished task be retired? | **Never by the system.** Only Parked or Dropped by the user. Procrastination is not evidence of unimportance. |
 | 7 | How far do we bend for Obsidian? | **Dropped entirely (v0.3).** Interop was constraining the model and the storage layer for a benefit not being claimed. The vault is a single SQLite database; portability comes from a complete, re-importable export and durability from rolling snapshots. |
+| 8 | Commit to a SQLite schema now? | **No (v0.4).** A relational schema is a commitment the model has not earned yet. The vault is an append-only event log with in-memory projections; SQLite returns later as a derived, rebuildable index — at which point a schema change is a rebuild, not a migration. |
