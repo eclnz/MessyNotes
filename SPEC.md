@@ -1,6 +1,6 @@
 # messynotes — Canvas Interaction Model Spec
 
-**Version:** 1.3 draft · **Target:** Desktop (mouse + keyboard); touch deferred
+**Version:** 2.0 draft · **Target:** Desktop (mouse + keyboard); touch deferred
 **Scope:** How objects are created, linked, arranged, focused, filtered and retired on the canvas. Visual styling, data model and sync are out of scope.
 **Scale target:** 100+ nodes — many small dependency chains, dozens of people and places.
 **Product shape (v1):** single-user, local-first, in-app notifications only, read-only calendar import.
@@ -44,7 +44,7 @@
 
 ### 3.2 The Inbox
 - Collapsible **Inbox** panel (left edge) for quick capture. `Enter` = Task, `Shift+Enter` = Note. **Events are never inboxed** — they are created directly on the canvas, since an event's date is a fact rather than a decision. Items are unlinked, unprojected and hidden from the canvas until placed.
-- **Out:** drag an item onto a card body → connection; onto a Task edge → dependency; onto a project region → membership; onto empty canvas → placed unlinked (appears in the "No date" column if undated).
+- **Out:** drag an item onto a card body → connection; onto a Task edge → dependency; onto a project region → membership; onto empty canvas → placed unlinked.
 - **In (two-way):** drag a canvas card onto the Inbox panel to **un-place** it. This removes project membership and hides it from the canvas; **links are kept** and shown as a small count on the Inbox row. Dependents of an inboxed task remain "waiting" on it. Confirm if the card has dependencies ("Move to Inbox? 2 tasks depend on it").
 - Inbox items with links show a ↗ icon; hovering lists what they're linked to. **Dates are kept** while inboxed, so an inboxed task can still be overdue: the Inbox row shows the same red date pill as a card, and the panel header shows a count of overdue inbox items even when collapsed.
 - **Sort is user-configurable** (panel header): newest first (default), oldest first, due date, or manual drag order. The choice persists.
@@ -115,26 +115,36 @@ Dragging never sets position — the canvas is auto-laid-out. A drag is a **gest
 ### 4.5 Dependency state
 - Task with incomplete prerequisites: **dimmed (~60%)** + "waiting on N" label. If any prerequisite is in the Inbox, the label reads "waiting on 2 (1 in Inbox)"; clicking it offers *Place on canvas* to pull that item out of the Inbox into the current view. Still completable; completing shows an *Undo* toast.
 - Arrow from a prerequisite due **after** its dependent is drawn in a **warning colour** (scheduling conflict). Hover explains.
-- **The warning is computed from dates, never from screen position.** An arrow warns iff the prerequisite's effective date (§19.2) is later than its dependent's. Layout devices that move a card for presentation — the Overdue column (§19.5), the "No date" column — never create or suppress a warning. Where either end is undated no comparison exists, so no warning is shown.
+- **The warning is computed from dates, never from screen position.** An arrow warns iff the prerequisite's date is later than its dependent's. Where either end is undated no comparison exists, so no warning is shown.
 
 ---
 
 ## 5. Layout
 
-### 5.1 Layout modes (per view, switchable in the canvas toolbar)
-| Mode | X axis | Y axis | Use |
-|---|---|---|---|
-| **Time + Spring** (default) | Due/scheduled date, left → right | Spring layout by links | Everyday; shows *when* and *what it's connected to* |
-| **Spring only** | Force-directed | Force-directed | Exploring relationships; People/Places views |
-| **Time grid** | Date columns | One row per chain, sorted by earliest due | Dense planning; no springs |
+### 5.1 Placement
 
-- **Time position** uses the **due date** when one exists, falling back to the scheduled date (full rules in §19). Tasks with both show a faint tick at the scheduled date.
-- **Time of day** affects position only at the deepest zoom (hour granularity); at day/week/month granularity, tasks sit in the day column and the time shows on the card.
-- **Undated tasks** occupy a **"No date"** column at the far right (setting: far left as "backlog").
-- Time axis granularity adapts to zoom: days → weeks → months. Column headers stick to the top edge.
-- Dependency arrows flow with time; backwards arrows are the warning colour (§4.5).
-- Cards in an **inferred** position (§19.2) sit on the axis without being dated. They are placed relative to their chain, never given a date, and are drawn so the difference is visible.
-- **The Overdue column (§19.5) is order-preserving**: everything in it is older than Today, and it sorts oldest-first, so the axis still reads left-to-right by date and no spurious backwards arrows arise from the grouping. The "No date" column is the one place where horizontal order carries no date meaning.
+**There is no time axis.** Placement is force-directed in both axes, and a date is
+something a card *says*, not somewhere it *sits*. The axis was carrying two jobs at once —
+showing when a thing is due, and giving the canvas its reading order — and it did the
+second one badly: a project spanning three months became a region thousands of pixels
+wide and mostly empty, and one item far out stretched the whole canvas flat.
+
+Reading order is now carried by the dependencies themselves:
+
+- **A prerequisite sits one step to the left of whatever depends on it.** A directional
+  force holds it, so a chain still reads left to right — but the spacing means "one link
+  along", not "three weeks later".
+- **Vertically, both ends of a link pull together**, so a chain reads as a band.
+- **Chains repel and are seeded onto shelves**, so clusters occupy distinct patches.
+- **Undated and dated items sit together.** There is no "No date" column and nothing is
+  exiled for lacking a date.
+
+What the axis used to provide, the card now says for itself: a date pill, an overdue
+colour, a due-date warning on an arrow (§4.5). Those all compare dates and never
+positions, so they survive the change untouched.
+
+**Upcoming (§7) is where time still organises things** — grouped Overdue / Today / This
+week / Later — because a list is a better instrument for "when" than a plane ever was.
 
 ### 5.2 Clustering (large graphs)
 - **Clusters are defined by dependency chains only.** A connected set of dependency arrows — between Tasks, Events or both — is one cluster. An event that links two otherwise separate chains merges them, which is intended: it is a real dependency. Shared People/Places never merge clusters — they render as mirrors (§5.3). Projects group clusters spatially without merging them.
@@ -167,27 +177,42 @@ Dragging never sets position — the canvas is auto-laid-out. A drag is a **gest
 - **Collapse:** a region's title bar has a chevron; collapsed, it becomes a summary card (like a cluster). Collapse state is per view. Above the cluster-collapse threshold, deepest projects collapse first.
 - **Due date is derived only** — earliest and latest dates across all members (including children), shown in the header as a span. Recurring members contribute **only their materialised and current occurrences**, never their infinite projection, so the span stays finite. Projects have no date field of their own; to express an intended end date, add a final milestone task with that date.
 - **Completion:** a project has no checkbox and is **never auto-completed or prompted**. Projects are ongoing containers — all their current tasks being done usually means the user hasn't added the next ones yet, not that the project is finished. The header shows progress (done/total) and, when everything is done, a quiet "all clear" marker. Archiving a project is always a deliberate action (right-click → *Archive project*), which archives the region and its members.
-- **Time layout inside a region** uses the same global time axis, so a project region spans horizontally from its earliest to latest member.
-- **In Spring-only mode** there is no time axis to give a region extent, so a region renders as a rounded hull around its members, with a containment force pulling members toward the group centroid and a repulsion between sibling regions. Nested regions are hulls within hulls. A region with fewer than two visible members degenerates to a labelled tint behind the single card rather than a hull.
+- **A region is measured, not solved**: it is the bounding box of its members plus padding, so it is exactly as large as the work inside it. Containment is structural — a project's chains are seeded onto neighbouring shelves — rather than a force pulling members toward a centroid, which only compresses chains into each other.
 - **Archiving a region with an incomplete member that something outside depends on** is allowed — nothing is ever prevented (§1.4) — but confirms first and names the consequence: "3 tasks outside this project are waiting on 2 members. Archiving marks them clear." (An archived prerequisite counts as satisfied, §8.3.)
 
 ### 5.6 The force model
 
-Spring constants are a tuning problem, but the model they tune is not. Time + Spring is deliberately **not** a general force-directed layout:
+Spring constants are a tuning problem; the model they tune is not.
 
-- **X is pinned by date, not by a force.** Only Y is solved. This turns the everyday case into a one-dimensional problem per column, which is both far cheaper and far more stable than a free 2-D solve.
-- **Y forces:** dependency edges pull their endpoints toward the same Y (rest length 0, stiffness `k_dep`); connection edges do the same, weaker (`k_conn ≈ 0.3 · k_dep`), so chains dominate the shape and people don't drag them around. Nodes repel in Y **only against nodes in the same or an adjacent column** — anything further apart in X cannot overlap, so it need not be computed.
-- **Clusters repel each other in Y**, which is what makes a chain read as a roughly horizontal band.
-- **Project members** get a containment force toward their region's Y band.
-- A **collision pass** runs after the springs settle; cards never overlap at rest (§5.2).
+- **Dependency springs** pull both ends onto the same line vertically, and hold the
+  one-step-to-the-left offset horizontally. **Connection springs** do the same, at about
+  a third of the strength, so chains dominate the shape and people do not drag them around.
+- **Repulsion** runs through a uniform grid and is normalised by the space each pair
+  actually needs, so a wide card and a small pill repel by the right amount rather than
+  the same amount.
+- **A cluster anchor** holds each chain near the patch it was seeded into. Pairwise
+  repulsion between clusters is quadratic and does not decay with distance, so it never
+  stops nudging; an anchor is linear and says the same thing.
+- **Every node has a rest position** — a weak spring back to where it was seeded. A node
+  in no chain has nothing else acting on it but repulsion, which pushes without ever
+  pulling back, and a crowded area otherwise drifts apart indefinitely.
+- **Cooling.** Each step is capped and the cap decays, so termination is a property of
+  the loop rather than a hope. A 2-D solve has far more ways to trade one overlap for
+  another than a one-dimensional one did, and without cooling it trades them forever.
+- **A collision pass** runs after the forces settle; cards never overlap at rest.
 
-Acceptance criteria for the tuning, so "feels right" has a definition:
+Seeding matters more than any constant. Each chain is laid out left to right by depth and
+packed onto shelves in cluster order, and **a node in no chain is parked beside whatever
+it connects to** — without that, its own shelf slot can be a long way from its neighbours
+and the connection spring drags the chain head across the canvas to meet it. Fixing that
+one thing took a 225-node solve from 192 ms and never converging to 57 ms and 113
+iterations.
+
+Acceptance criteria, so "feels right" has a definition:
 1. Settles in under ~120 ms for 200 visible nodes.
 2. No overlaps at rest, at any zoom.
-3. A dependency chain of any length reads as a band, not a staircase.
-4. **A single change moves nothing outside its own cluster by more than 2 px.** Incremental stability matters more than an optimal arrangement — a layout that reshuffles the screen on every edit is unusable however pretty it settles.
-
-One force exists purely to guarantee the solve terminates: **every node gets a weak spring back to its seeded position.** A node in no chain has nothing else acting on it but repulsion, which pushes without ever pulling back, so a crowded column drifts apart indefinitely and the layout never settles. Most nodes in a real vault are exactly that kind of node.
+3. Every prerequisite sits left of what depends on it, and a chain reads as a band.
+4. **A single change moves nothing outside its own cluster by more than 2 px.**
 
 ---
 
@@ -208,17 +233,17 @@ One force exists purely to guarantee the solve terminates: **every node gets a w
 
 ## 7. Views and filters
 
-Views are switchable lenses over one graph. Each has a default layout mode, filter set and arrow policy.
+Views are switchable lenses over one graph. Each has its own contents, arrow policy and emphasis rules.
 
 | View | Default contents | Layout | Arrows |
 |---|---|---|---|
-| **Active** | Incomplete tasks, upcoming and recently-passed events, notes; items completed or passed within the archive delay (dimmed) | Time + Spring | Dependencies; connections on focus |
-| **Upcoming** | Dated tasks and events grouped Overdue / Today / This week / Later, plus **undated tasks that are *waiting*** (they have no date because something else must happen first) | Time grid | Dependencies |
-| **Recent** | Created or edited in the last 7 days | Spring | Dependencies + connections |
-| **People** | People as hubs, tasks around them | Spring | Connections |
-| **Places** | Locations as hubs | Spring | Connections |
-| **Projects** | Top-level project regions, collapsed by default | Time grid | Dependencies |
-| **Archive** | Completed/archived | Time grid | On focus only |
+| **Active** | Incomplete tasks, upcoming and recently-passed events, notes; items completed or passed within the archive delay (dimmed) | Canvas | Dependencies; connections on focus |
+| **Upcoming** | Dated tasks and events grouped Overdue / Today / This week / Later, plus **undated tasks that are *waiting*** | Grouped list | Dependencies |
+| **Recent** | Created or edited in the last 7 days | Canvas | Dependencies + connections |
+| **People** | People as hubs, tasks around them | Canvas | Connections |
+| **Places** | Locations as hubs | Canvas | Connections |
+| **Projects** | Top-level project regions, collapsed by default | Canvas | Dependencies |
+| **Archive** | Completed/archived | Canvas | On focus only |
 
 ### 7.1 Smart defaults (v1: rule-based)
 Rules applied in order to decide what's emphasised (full opacity) vs backdrop in Active:
@@ -238,7 +263,7 @@ Filter chips sit above the canvas; "Reset to defaults" appears when the set diff
 **Views are designed, not user-created.** Each is a considered way of analysing the graph — there is no "new view" button and no duplication. This keeps every view meaningful and keeps the switcher short.
 
 Users can, per view:
-- adjust **filters**, **layout mode**, **arrow policy**, **cluster-collapse threshold** and **"No date" column side**
+- adjust **filters**, **arrow policy** and **cluster-collapse threshold**
 - **hide** views they don't use and **reorder** the switcher
 - assign a hotkey (`⌥1`–`⌥9`)
 - **Reset to factory**
@@ -399,26 +424,25 @@ Archive delay is global (general settings), not per view. Changing one view's se
 | **Scheduled** | When *I intend to work on it* | Yes | **Yes** — this is the recurrence field |
 | **Due** | The **deadline** — when it must be finished | Yes | No, but derives from Scheduled (§19.3) |
 
-- **Either may exist alone.** Scheduled-only = "I'll do this Monday, no hard deadline". Due-only = "must be done by the 29th, haven't decided when". Neither = undated, lives in the "No date" column.
+- **Either may exist alone.** Scheduled-only = "I'll do this Monday, no hard deadline". Due-only = "must be done by the 29th, haven't decided when". Neither = undated, which is a perfectly ordinary state and not a lesser one.
 - Times are **optional on both** and default to none (all-day). A time on Scheduled means "start around then"; a time on Due means "deadline is that moment", used for the overdue calculation.
 - Setting a Due earlier than its Scheduled is allowed but flagged: the card shows a small conflict marker ("scheduled after deadline").
 
-### 19.2 Position on the time axis
-Resolution order for where a card sits (§5.1):
-1. **Due** date (+ time at hour zoom) if present — the deadline is what matters spatially.
-2. Otherwise **Scheduled** date (+ time).
-3. Otherwise, if it is joined by **dependency** to something dated, a position **inferred from its chain**: one column before its nearest dated dependent, or one column after its nearest dated prerequisite, one column per hop.
-4. Otherwise the **"No date"** column.
+### 19.2 What dates are for
 
-**Why step 3 exists.** Sending every undated item to "No date" is right for a loose thought and wrong for a chain: a chain whose members are only partly dated gets torn from one end of the axis to the other. It is not an edge case — in a representative vault half the items carry no date, and a milestone with dated children is the ordinary shape of a project. Inferring the position keeps the chain readable and keeps "No date" meaning what it should: things that genuinely aren't anywhere yet.
+Dates do not place anything (§5.1). A date decides what a card **says** and how it is
+**treated**:
 
-Three rules keep it honest:
+- the date pill, and its colour — overdue red, today amber, within three days
+  neutral-strong (§16);
+- whether a task is overdue (§19.5);
+- whether a dependency arrow is drawn in the warning colour, which compares the two
+  dates and never their positions (§4.5);
+- which group a card falls into in Upcoming (§7);
+- a project's derived span in its header (§5.5).
 
-- **Only dependencies infer position.** A connection to a person, place or note never moves anything — that is what §5.3's mirrors are for.
-- **The axis makes room.** An inferred position that falls past the last dated column extends the axis rather than being clamped onto its own prerequisite's column, which would read as simultaneous.
-- **An inferred position is not a date, and must not look like one.** The card carries no date pill, and its column tick is drawn dashed. Inference decides *where a card sits*; it never writes a date, and the item stays undated everywhere else in the app — in filters, in Upcoming, and in a project's derived span.
-
-A task with both shows a **faint tick mark** at its scheduled position with a hairline back to the card, so you can see intent and deadline at once without two nodes.
+A task with both a scheduled date and a deadline shows both. An undated item is not
+lesser and is not set aside: it simply has nothing to say about when.
 
 ### 19.3 Recurrence
 - **Only Scheduled recurs.** The recurrence pattern (your existing Daily / Weekly / Monthly / Yearly builder with on/at/every) generates scheduled occurrences.
@@ -455,12 +479,17 @@ A recurrence is a **rule**; occurrences are **projections of that rule**. Every 
 - **A skipped prerequisite counts as unmet**, so dependents stay *waiting*. The dependent's card offers *Mark as clear* to dismiss the waiting state (§4.5). This matches "didn't happen" for events (§20.4).
 - Reversible: *Unskip* returns it to incomplete.
 
-### 19.5 Overdue behaviour
-- A task is overdue when its Due (or Scheduled, if no Due) has passed. Overdue cards get the red date pill (§16).
-- **Overdue items sit in a dedicated Overdue column**, immediately left of Today and visually separated by a rule. They do **not** mix into Today — today's column stays a picture of today's work. The stored date never changes; each card shows its real date struck through with "was 24 Aug" beneath, and the column sorts oldest-first.
-- The Overdue column is present in every time-based layout mode and is scrollable independently if it grows tall.
-- The action row on an overdue card offers **"Reschedule to today"**, which rewrites the **scheduled** date only (undoable) — **the deadline is the deadline** and is never moved by this action. The task then shows as scheduled today, still overdue against its Due date if that has passed. For a recurring task it rewrites only that occurrence, materialising it; the rule is untouched.
-- Rationale: the graph stays honest about what was promised, while overdue work still appears where the user is looking — today.
+### 19.5 Overdue
+
+A task is overdue when its Due — or its Scheduled, where there is no Due — has passed.
+An overdue card carries the red date pill (§16), and the view switcher carries a count.
+
+**There is no Overdue column**, because there are no columns. Overdue is a state a card
+wears, not a place it is moved to, and the stored date never changes: the card shows its
+real date and the fact that it has passed.
+
+The action row still offers **"Reschedule to today"**, which rewrites the **scheduled**
+date only — the deadline is the deadline and is never moved by this action.
 
 ### 19.6 Dependencies and time
 - A prerequisite whose date falls **after** its dependent's produces the **warning-coloured arrow** (§4.5) — the graph's own scheduling conflict indicator.
@@ -517,7 +546,7 @@ Events participate in dependencies in **both directions**:
 
 ### 20.5 On the canvas
 - Distinct visual class from cards: lower-profile, no checkbox, a calendar/clock glyph, and a horizontal bar rather than a card when a duration is set.
-- Position on the time axis is the event's own start (with time position at hour zoom); events never move to the Overdue column (§19.5) — a past event stays where it happened.
+- An event is placed like anything else (§5.1); its date shows on the card. A passed event is dimmed in place rather than moved anywhere.
 - Imported events carry a small source badge until edited locally (§15).
 - Events can be focused, mirrored across clusters, and searched like any other object.
 
@@ -533,33 +562,26 @@ Events participate in dependencies in **both directions**:
 
 *Resolved in the v1.0–1.1 passes: events as dependency targets, cluster definition, archive-delay scope, overdue placement, project completion, recurrence projection, waiting/clear vocabulary, connections vs projects, archived prerequisites, undo scope, time zones, and view configurability.*
 
-*Resolved in the v1.3 pass: where an undated task in a dependency chain belongs (§19.2) — it is placed relative to its chain rather than banished to "No date", which is now reserved for items genuinely joined to nothing dated.*
+*Resolved in the v2.0 pass: the time axis is gone (§5.1). Placement is force-directed, reading order is carried by the dependencies themselves, and a date is what a card says rather than where it sits. This retires the questions the axis created — the Overdue column's interaction with the warning arrow, where an undated chain member belongs, granularity, and how a region behaves without a shared axis — and makes Upcoming the one place where time organises anything.*
 
 *Resolved in the v1.2 pass: the force model and its acceptance criteria (§5.6); layout freezing during a drag (§4.3); the scheduling warning being computed from dates rather than screen position (§4.5, §5.1); clusters that span projects rendering split (§5.2); density expressed as viewport coverage (§5.2); project regions in Spring-only mode and the two-row header cap (§5.5); archiving a project with externally-depended-on members (§5.5, §8); preview targets withdrawing on cancel (§4.1); undo with a missing view or focus target (§12); occurrence de-materialisation (§19.4); dependencies on a recurring series, and occurrences not waiting on each other by default (§19.6.1); event render shapes (§20.2); "didn't happen" never applying to a series (§20.3); and no bulk reschedule for a cancelled event's dependents (§20.4).*
 
-### Calibration — first measurements taken
+### Calibration — measured against the force model
 
-The engine is built and the constants have a first pass against both a synthetic graph and the example vault. All four acceptance criteria hold. What follows is measured, not guessed, but it is one dataset — treat it as a starting point that now has a floor under it.
-
-| Nodes | Iterations | Settle | Overlaps | Band spread |
+| Nodes | Iterations | Settle | Overlaps | Flow held |
 |---|---|---|---|---|
-| 28 | 51 | 1.8 ms | 0 | 14 px |
-| 96 | 61 | 7.8 ms | 0 | 13 px |
-| 225 | 69 | 12.6 ms | 0 | 12 px |
-| 450 | 75 | 36.8 ms | 0 | 8 px |
-| 900 | 85 | 135 ms | 0 | 3 px |
+| 28 | 159 | 9.6 ms | 0 | 20/20 |
+| 96 | 208 | 37.4 ms | 0 | 72/72 |
+| 225 | 113 | 57.4 ms | 0 | 175/175 |
+| 450 | 144 | 143.5 ms | 0 | 350/350 |
+| 900 | 196 | 391.7 ms | 0 | 700/700 |
 
-Against the 120 ms budget at 200 nodes there is roughly ten times the headroom needed, and band spread stays well under one card height (64 px) throughout.
+"Flow held" is criterion 3: every prerequisite left of what depends on it. At 200 nodes there is roughly twice the headroom the 120 ms budget asks for.
 
-Two findings changed the model rather than the numbers:
+Still open:
 
-- **Cluster repulsion had to go.** Repelling every cluster from every other is quadratic and does not decay with distance, so it never stops nudging — 200 nodes ran out of iterations without settling. Each chain is now anchored to the band it was allocated instead: linear, stable, and it says the same thing.
-- **Project containment is structural, not a force.** Bands are allocated with a project's chains adjacent, so containment comes from the ordering rather than from a force competing with the band anchor over the same nodes. This alone cut band spread at 225 nodes from 120 px to 18 px, before the anchor constant was touched.
-
-Still genuinely open:
-
-- **The coverage threshold.** 45 % remains untested. One useful anchor: in a 1600×900 viewport at zoom 1, 45 % coverage is about 48 cards, and the example vault's 53 nodes already exceed it — so on this data the default collapses almost immediately, which may be too eager.
-- **`k_dep`, `k_conn` and damping** have only been tuned against chains that all span the same columns. A vault with long sparse chains may want different numbers.
+- **`k_dep`, `k_conn`, `k_flow` and the cooling rate** have been tuned against chains of similar length. A vault of very long chains beside very short ones may want different numbers.
+- **The coverage threshold** for collapse. 45 % is still untested.
 
 ### Genuinely still open
 

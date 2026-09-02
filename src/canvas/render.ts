@@ -42,7 +42,6 @@ export function draw(canvas: HTMLCanvasElement, input: DrawInput): void {
   const sy = (y: number) => toScreen(camera, vw, vh, 0, y)[1];
   const z = camera.zoom;
 
-  drawColumns(ctx, input, vw, vh, sx);
   drawRegions(ctx, input, sx, sy, z);
   drawEdges(ctx, input, sx, sy, z);
 
@@ -50,7 +49,7 @@ export function draw(canvas: HTMLCanvasElement, input: DrawInput): void {
     const place = scene.layout.placements.get(node.id);
     const object = input.byId.get(objectIdOf(node.id));
     if (!place || !object) continue;
-    const x = sx(place.x);
+    const x = sx(place.x) - (node.width * z) / 2;
     const y = sy(place.y) - (node.height * z) / 2;
     drawObject(ctx, input, object, node.id, x, y, node.width * z, node.height * z, z);
   }
@@ -64,32 +63,6 @@ function alphaFor(input: DrawInput, objectId: string): number {
   if (state === "waiting") return base * WAITING_ALPHA;
   if (state === "done" || state === "passed" || state === "skipped") return base * 0.62;
   return base;
-}
-
-function drawColumns(
-  ctx: CanvasRenderingContext2D,
-  input: DrawInput,
-  _vw: number,
-  vh: number,
-  sx: (x: number) => number,
-) {
-  ctx.lineWidth = 1;
-  for (const column of input.scene.layout.columns) {
-    const x = sx(column.x) - 8 * input.camera.zoom;
-    ctx.strokeStyle = T.grid;
-    ctx.setLineDash(column.kind === "date" ? [] : [3, 4]);
-    ctx.beginPath();
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, vh);
-    ctx.stroke();
-    if (column.kind !== "date") {
-      ctx.setLineDash([]);
-      ctx.fillStyle = T.faint;
-      ctx.font = "10px ui-monospace, SFMono-Regular, monospace";
-      ctx.fillText(column.kind === "overdue" ? "overdue" : "no date", x + 5, 13);
-    }
-  }
-  ctx.setLineDash([]);
 }
 
 /** SPEC 5.5 — a region is a container drawn behind its members, nested regions inset. */
@@ -163,9 +136,9 @@ function drawEdges(
       alphaFor(input, objectIdOf(edge.from)),
       alphaFor(input, objectIdOf(edge.to)),
     );
-    const x1 = sx(a.x + na.width / 2);
+    const x1 = sx(a.x);
     const y1 = sy(a.y);
-    const x2 = sx(b.x + nb.width / 2);
+    const x2 = sx(b.x);
     const y2 = sy(b.y);
 
     // SPEC 4.5, 19.6 — the warning compares dates, never screen positions.

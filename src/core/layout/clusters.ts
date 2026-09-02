@@ -54,45 +54,20 @@ export function findClusters(nodes: LayoutNode[], edges: LayoutEdge[]): Cluster[
     groups.set(root, list);
   }
 
-  const dateOf = new Map(nodes.map((n) => [n.id, n.date]));
   const projectOf = new Map(nodes.map((n) => [n.id, n.project]));
   const clusters: Cluster[] = [...groups.entries()].map(([root, members]) => {
     const sorted = [...members].sort();
-    let earliest: string | undefined;
-    for (const m of sorted) {
-      const d = dateOf.get(m);
-      if (d && (!earliest || d < earliest)) earliest = d;
-    }
-    return { id: root, members: sorted, earliest, project: dominantProject(sorted, projectOf) };
+    return { id: root, members: sorted, project: dominantProject(sorted, projectOf) };
   });
 
-  // Order decides which vertical band each chain gets, so it is where project
-  // containment actually comes from. Grouping a project's chains into adjacent bands
-  // is structural — far better than a containment force fighting the band anchor for
-  // the same nodes (SPEC 5.5, 5.6).
-  const groupEarliest = new Map<string, string>();
-  for (const c of clusters) {
-    if (!c.earliest) continue;
-    const key = c.project ?? "";
-    const current = groupEarliest.get(key);
-    if (!current || c.earliest < current) groupEarliest.set(key, c.earliest);
-  }
-  const byDate = (a?: string, b?: string) => {
-    if (a && b && a !== b) return a < b ? -1 : 1;
-    if (a && !b) return -1;
-    if (!a && b) return 1;
-    return 0;
-  };
+  // Order decides which patch of canvas each chain is seeded into, so it is where
+  // project containment starts: a project's chains are seeded next to each other
+  // (SPEC 5.5). Largest first, so big chains claim space before small ones fill in.
   clusters.sort((a, b) => {
     const ka = a.project ?? "";
     const kb = b.project ?? "";
-    if (ka !== kb) {
-      const d = byDate(groupEarliest.get(ka), groupEarliest.get(kb));
-      if (d !== 0) return d;
-      return ka < kb ? -1 : 1;
-    }
-    const d = byDate(a.earliest, b.earliest);
-    if (d !== 0) return d;
+    if (ka !== kb) return ka < kb ? -1 : 1;
+    if (a.members.length !== b.members.length) return b.members.length - a.members.length;
     return a.id < b.id ? -1 : 1;
   });
   return clusters;

@@ -75,8 +75,8 @@ export function measureRegions(
       const p = result.placements.get(node.id);
       if (!p) continue;
       counted += 1;
-      minX = Math.min(minX, p.x);
-      maxX = Math.max(maxX, p.x + node.width);
+      minX = Math.min(minX, p.x - node.width / 2);
+      maxX = Math.max(maxX, p.x + node.width / 2);
       minY = Math.min(minY, p.y - node.height / 2);
       maxY = Math.max(maxY, p.y + node.height / 2);
     }

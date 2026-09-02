@@ -1,10 +1,13 @@
 import type { Derived } from "./derived";
-import type { LayoutMode } from "./layout";
 import type { VaultObject } from "./objects";
 
 // SPEC 7 — views are switchable lenses over one graph. They are designed, not
 // user-created: there is no "new view" and no duplication, which keeps every view
 // meaningful and the switcher short.
+//
+// A view no longer carries a layout mode. With the time axis gone there is one way to
+// place things, so what distinguishes a view is what it contains, which arrows it draws,
+// and what it emphasises.
 
 export type ArrowPolicy = "dependencies" | "dependencies+connections" | "connections" | "on-focus";
 
@@ -17,7 +20,6 @@ export interface View {
   id: string;
   name: string;
   hint: string;
-  layout: LayoutMode;
   arrows: ArrowPolicy;
   contents: (o: VaultObject, c: ViewContext) => boolean;
   /** SPEC 7.1 — full opacity, or backdrop. Only Active makes the distinction. */
@@ -35,7 +37,6 @@ export const VIEWS: View[] = [
     id: "active",
     name: "Active",
     hint: "Everything still live — incomplete tasks, upcoming and recently-passed events, notes",
-    layout: "time-spring",
     arrows: "dependencies",
     contents: (o, c) => isThing(o) && active(o, c),
     emphasises: (o, c) => {
@@ -51,7 +52,6 @@ export const VIEWS: View[] = [
     id: "upcoming",
     name: "Upcoming",
     hint: "What is coming, plus undated tasks that are waiting on something else",
-    layout: "time-grid",
     arrows: "dependencies",
     contents: (o, c) => {
       if (!isThing(o) || !active(o, c)) return false;
@@ -66,7 +66,6 @@ export const VIEWS: View[] = [
     id: "recent",
     name: "Recent",
     hint: "Created or edited in the last 7 days",
-    layout: "spring",
     arrows: "dependencies+connections",
     contents: (o, c) => isThing(o) && active(o, c) && editedWithin(o, c, 7),
   },
@@ -74,7 +73,6 @@ export const VIEWS: View[] = [
     id: "people",
     name: "People",
     hint: "People as hubs, with what involves them arranged around",
-    layout: "spring",
     arrows: "connections",
     contents: (o, c) =>
       isThing(o) &&
@@ -85,7 +83,6 @@ export const VIEWS: View[] = [
     id: "places",
     name: "Places",
     hint: "Locations as hubs",
-    layout: "spring",
     arrows: "connections",
     contents: (o, c) =>
       isThing(o) &&
@@ -96,7 +93,6 @@ export const VIEWS: View[] = [
     id: "projects",
     name: "Projects",
     hint: "Project regions and the work inside them",
-    layout: "time-grid",
     arrows: "dependencies",
     contents: (o, c) => isThing(o) && active(o, c) && "project" in o && Boolean(o.project),
   },
@@ -104,7 +100,6 @@ export const VIEWS: View[] = [
     id: "archive",
     name: "Archive",
     hint: "Completed, passed and archived",
-    layout: "time-grid",
     arrows: "on-focus",
     contents: (o, c) => isThing(o) && c.derived.tier.get(o.id) === "archived",
   },

@@ -138,8 +138,6 @@ export function App() {
 
       <p className="hint">
         {app.view().hint}
-        {" · "}
-        <span className="grain">{scene.granularity}s</span>
         {app.focus && (
           <>
             {" · focused, "}

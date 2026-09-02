@@ -58,7 +58,9 @@ export function CanvasView({ scene }: { scene: Scene }) {
     if (!canvas) return;
     const boxes = scene.nodes.flatMap((n) => {
       const p = scene.layout.placements.get(n.id);
-      return p ? [{ x: p.x, y: p.y - n.height / 2, width: n.width, height: n.height }] : [];
+      return p
+        ? [{ x: p.x - n.width / 2, y: p.y - n.height / 2, width: n.width, height: n.height }]
+        : [];
     });
     const next = fit(boxes, canvas.clientWidth, canvas.clientHeight);
     if (next) setCamera(next);
@@ -80,7 +82,7 @@ export function CanvasView({ scene }: { scene: Scene }) {
       if (!node) continue;
       const p = scene.layout.placements.get(node.id);
       if (!p) continue;
-      if (wx >= p.x && wx <= p.x + node.width && Math.abs(wy - p.y) <= node.height / 2) {
+      if (Math.abs(wx - p.x) <= node.width / 2 && Math.abs(wy - p.y) <= node.height / 2) {
         return objectIdOf(node.id);
       }
     }

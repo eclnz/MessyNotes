@@ -1,6 +1,5 @@
 import { type Derived, derive } from "../core/derived";
 import {
-  type Granularity,
   type LayoutEdge,
   type LayoutNode,
   type LayoutResult,
@@ -10,7 +9,7 @@ import {
   objectIdOf,
   solve,
 } from "../core/layout";
-import { type Project, type Vault, type VaultObject, dateOf, titleOf } from "../core/objects";
+import { type Project, type Vault, type VaultObject, titleOf } from "../core/objects";
 import type { View, ViewContext } from "../core/views";
 
 // Assembling what is on screen: filter by view, mirror what needs mirroring, lay it out,
@@ -20,8 +19,6 @@ import type { View, ViewContext } from "../core/views";
 export interface SceneInput {
   vault: Vault;
   view: View;
-  /** Overrides the granularity chosen from the span (SPEC 5.1). */
-  granularity?: Granularity;
   now: string;
   archiveDelayDays: number;
   query: string;
@@ -31,7 +28,6 @@ export interface SceneInput {
 
 export interface Scene {
   derived: Derived;
-  granularity: Granularity;
   objects: VaultObject[];
   nodes: LayoutNode[];
   edges: LayoutEdge[];
@@ -73,8 +69,7 @@ export function buildScene(input: SceneInput): Scene {
   const present = new Set(onCanvas.map((o) => o.id));
   const nodes: LayoutNode[] = onCanvas.map((o) => ({
     id: o.id,
-    kind: o.type === "project" ? "note" : o.type,
-    date: dateOf(o),
+    kind: o.type as LayoutNode["kind"],
     project: "project" in o ? o.project : undefined,
     ...size(o),
   }));
@@ -91,12 +86,7 @@ export function buildScene(input: SceneInput): Scene {
   }
 
   const mirrored = expandMirrors(nodes, edges);
-  const granularity = input.granularity ?? pickGranularity(nodes, now);
-  const layout = solve({
-    nodes: mirrored.nodes,
-    edges: mirrored.edges,
-    options: { now, mode: view.layout, granularity },
-  });
+  const layout = solve({ nodes: mirrored.nodes, edges: mirrored.edges });
   const regions = measureRegions(projects, mirrored.nodes, layout);
 
   const neighbourhood = focus ? within(focus, vault, present, hops) : new Set<string>();
@@ -115,7 +105,6 @@ export function buildScene(input: SceneInput): Scene {
 
   return {
     derived,
-    granularity,
     objects: onCanvas,
     nodes: mirrored.nodes,
     edges: mirrored.edges,
@@ -131,24 +120,6 @@ export function buildScene(input: SceneInput): Scene {
 }
 
 export const objectFor = (scene: Scene, nodeId: string): string => objectIdOf(nodeId);
-
-/**
- * SPEC 5.1 — granularity adapts so the axis stays a readable width. Days for a week or
- * two of work, weeks for a quarter, months beyond that. Without this a single item
- * months out stretches the axis to thousands of columns and the whole view collapses
- * into graph mode.
- */
-function pickGranularity(nodes: LayoutNode[], now: string): Granularity {
-  const DAY = 86_400_000;
-  let furthest = 0;
-  for (const n of nodes) {
-    if (!n.date) continue;
-    furthest = Math.max(furthest, (Date.parse(n.date) - Date.parse(now)) / DAY);
-  }
-  if (furthest <= 24) return "day";
-  if (furthest <= 24 * 7) return "week";
-  return "month";
-}
 
 function allNeighbours(id: string, vault: Vault): Set<string> {
   const out = new Set<string>();
