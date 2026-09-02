@@ -186,6 +186,8 @@ Acceptance criteria for the tuning, so "feels right" has a definition:
 3. A dependency chain of any length reads as a band, not a staircase.
 4. **A single change moves nothing outside its own cluster by more than 2 px.** Incremental stability matters more than an optimal arrangement — a layout that reshuffles the screen on every edit is unusable however pretty it settles.
 
+One force exists purely to guarantee the solve terminates: **every node gets a weak spring back to its seeded position.** A node in no chain has nothing else acting on it but repulsion, which pushes without ever pulling back, so a crowded column drifts apart indefinitely and the layout never settles. Most nodes in a real vault are exactly that kind of node.
+
 ---
 
 ## 6. Focus
@@ -523,13 +525,33 @@ Events participate in dependencies in **both directions**:
 
 *Resolved in the v1.2 pass: the force model and its acceptance criteria (§5.6); layout freezing during a drag (§4.3); the scheduling warning being computed from dates rather than screen position (§4.5, §5.1); clusters that span projects rendering split (§5.2); density expressed as viewport coverage (§5.2); project regions in Spring-only mode and the two-row header cap (§5.5); archiving a project with externally-depended-on members (§5.5, §8); preview targets withdrawing on cancel (§4.1); undo with a missing view or focus target (§12); occurrence de-materialisation (§19.4); dependencies on a recurring series, and occurrences not waiting on each other by default (§19.6.1); event render shapes (§20.2); "didn't happen" never applying to a series (§20.3); and no bulk reschedule for a cancelled event's dependents (§20.4).*
 
-### Calibration — needs real data, not more argument
+### Calibration — first measurements taken
 
-- **Spring constants.** The model and its acceptance criteria are fixed (§5.6); `k_dep`, `k_conn`, cluster repulsion and damping are not. Tune against a vault of 200+ nodes, judged by the four criteria — settle time, no overlaps, chains reading as bands, and a single edit moving nothing outside its cluster by more than 2 px.
-- **The coverage threshold.** 45 % is a starting point, not a finding. It wants testing at both extremes: a dense week of a busy project, and a sparse month.
+The engine is built and the constants have a first pass against both a synthetic graph and the example vault. All four acceptance criteria hold. What follows is measured, not guessed, but it is one dataset — treat it as a starting point that now has a floor under it.
+
+| Nodes | Iterations | Settle | Overlaps | Band spread |
+|---|---|---|---|---|
+| 28 | 51 | 1.8 ms | 0 | 14 px |
+| 96 | 61 | 7.8 ms | 0 | 13 px |
+| 225 | 69 | 12.6 ms | 0 | 12 px |
+| 450 | 75 | 36.8 ms | 0 | 8 px |
+| 900 | 85 | 135 ms | 0 | 3 px |
+
+Against the 120 ms budget at 200 nodes there is roughly ten times the headroom needed, and band spread stays well under one card height (64 px) throughout.
+
+Two findings changed the model rather than the numbers:
+
+- **Cluster repulsion had to go.** Repelling every cluster from every other is quadratic and does not decay with distance, so it never stops nudging — 200 nodes ran out of iterations without settling. Each chain is now anchored to the band it was allocated instead: linear, stable, and it says the same thing.
+- **Project containment is structural, not a force.** Bands are allocated with a project's chains adjacent, so containment comes from the ordering rather than from a force competing with the band anchor over the same nodes. This alone cut band spread at 225 nodes from 120 px to 18 px, before the anchor constant was touched.
+
+Still genuinely open:
+
+- **The coverage threshold.** 45 % remains untested. One useful anchor: in a 1600×900 viewport at zoom 1, 45 % coverage is about 48 cards, and the example vault's 53 nodes already exceed it — so on this data the default collapses almost immediately, which may be too eager.
+- **`k_dep`, `k_conn` and damping** have only been tuned against chains that all span the same columns. A vault with long sparse chains may want different numbers.
 
 ### Genuinely still open
 
+- **Where does an undated task in a dependency chain belong?** §19.2 sends every undated item to the "No date" column, which is right for a loose thought but tears a chain apart when only some of its members have dates. In the example vault this is not an edge case: 27 of 53 items are undated, and a chain like *Webhook delivery is idempotent* → *Add idempotency keys* (due 11 Sep) is drawn from one end of the axis to the other. Options: leave it (the axis stays honest, and Upcoming already surfaces undated waiting tasks); place an undated chain member adjacent to its nearest dated neighbour instead; or give the "No date" column a position derived from its chain. This wants deciding before the canvas is built on top of the engine.
 - **Does a project region's own area count toward coverage (§5.2)?** Counting it makes a region full of small cards collapse sooner than the same cards loose on the canvas — possibly right, since a region is itself a summary, but it means membership changes when things collapse.
 - **Turning off "each occurrence waits for the previous" (§19.6.1) mid-series.** Presumably every waiting occurrence clears at once; worth confirming that isn't surprising when a long backlog un-dims in one step.
 
