@@ -1,7 +1,7 @@
+import history from "../../fixtures/example-vault/history.ndjson?raw";
 import june from "../../fixtures/example-vault/items/2026-06.ndjson?raw";
 import july from "../../fixtures/example-vault/items/2026-07.ndjson?raw";
 import august from "../../fixtures/example-vault/items/2026-08.ndjson?raw";
-import history from "../../fixtures/example-vault/history.ndjson?raw";
 import projects from "../../fixtures/example-vault/projects.ndjson?raw";
 import { parseHistory, parseItems, parseProjects } from "../store/parse";
 import type { VaultData } from "../store/port";

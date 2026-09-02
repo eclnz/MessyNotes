@@ -1,4 +1,4 @@
-import { type Item, DAY_MS } from "./model";
+import { DAY_MS, type Item } from "./model";
 import type { Tier } from "./settle";
 
 // SPEC 4.2 — a lens is a saved filter and the primary navigation device.

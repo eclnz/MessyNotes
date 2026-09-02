@@ -116,7 +116,12 @@ export function setStatus(ctx: Ctx, id: string, status: Status): void {
   item.status = status;
   if (status === "done") item.resolved = ctx.now();
   else item.resolved = undefined;
-  touch(ctx, item, status === "done" ? "resolved" : status === "parked" ? "parked" : "status_changed", from);
+  touch(
+    ctx,
+    item,
+    status === "done" ? "resolved" : status === "parked" ? "parked" : "status_changed",
+    from,
+  );
 }
 
 export function setDue(ctx: Ctx, id: string, due: string | undefined): void {

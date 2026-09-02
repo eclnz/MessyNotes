@@ -1,7 +1,7 @@
 import type { Item, Project } from "../core/model";
 import type { Tier } from "../core/settle";
 import { type Camera, toScreen } from "./camera";
-import { FONT, LINE_H, type Box } from "./layout";
+import { type Box, FONT, LINE_H } from "./layout";
 import type { Scene } from "./scene";
 import { T, projectColor } from "./theme";
 
@@ -56,8 +56,8 @@ const matches = (s: DrawState, id: string) => s.matched === null || s.matched.ha
 function drawGrid(ctx: CanvasRenderingContext2D, cam: Camera, vw: number, vh: number) {
   const step = 44 * cam.zoom;
   if (step < 14) return;
-  const ox = ((vw / 2 - cam.x * cam.zoom) % step + step) % step;
-  const oy = ((vh / 2 - cam.y * cam.zoom) % step + step) % step;
+  const ox = (((vw / 2 - cam.x * cam.zoom) % step) + step) % step;
+  const oy = (((vh / 2 - cam.y * cam.zoom) % step) + step) % step;
   ctx.fillStyle = T.grid;
   for (let x = ox; x < vw; x += step) {
     for (let y = oy; y < vh; y += step) ctx.fillRect(x, y, 1.4, 1.4);
@@ -129,7 +129,14 @@ function drawEdges(
   ctx.globalAlpha = 1;
 }
 
-function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+function roundRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+) {
   ctx.beginPath();
   ctx.moveTo(x + r, y);
   ctx.arcTo(x + w, y, x + w, y + h, r);

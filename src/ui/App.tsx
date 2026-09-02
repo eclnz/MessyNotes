@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { clearLayoutCache } from "../canvas/layout";
 import { CanvasView } from "./CanvasView";
 import { Inspector } from "./Inspector";
-import { commands, NOW, useApp } from "./store";
+import { NOW, commands, useApp } from "./store";
 
 export function App() {
   const s = useApp();
@@ -94,12 +94,24 @@ export function App() {
       </main>
 
       <footer className="keys">
-        <span><kbd>click</kbd> capture</span>
-        <span><kbd>Enter</kbd> sibling</span>
-        <span><kbd>Tab</kbd> child</span>
-        <span><kbd>Space</kbd> done</span>
-        <span><kbd>drag</kbd> move · pan</span>
-        <span><kbd>⌘/Ctrl+wheel</kbd> zoom</span>
+        <span>
+          <kbd>click</kbd> capture
+        </span>
+        <span>
+          <kbd>Enter</kbd> sibling
+        </span>
+        <span>
+          <kbd>Tab</kbd> child
+        </span>
+        <span>
+          <kbd>Space</kbd> done
+        </span>
+        <span>
+          <kbd>drag</kbd> move · pan
+        </span>
+        <span>
+          <kbd>⌘/Ctrl+wheel</kbd> zoom
+        </span>
       </footer>
     </div>
   );

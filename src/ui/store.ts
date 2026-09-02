@@ -1,12 +1,12 @@
 import { create } from "zustand";
+import type { Camera } from "../canvas/camera";
+import type { Ctx } from "../commands/commands";
+import * as cmd from "../commands/commands";
 import { BUILT_IN_LENSES, type Lens, projectLens } from "../core/lens";
 import type { Item } from "../core/model";
 import { weight } from "../core/weight";
-import type { Ctx } from "../commands/commands";
-import * as cmd from "../commands/commands";
-import { MemoryStore } from "../store/memory";
 import { VaultIndex } from "../store/indexer";
-import type { Camera } from "../canvas/camera";
+import { MemoryStore } from "../store/memory";
 import { NOW, loadSeed } from "./seed";
 
 const data = loadSeed();
@@ -57,7 +57,14 @@ export const useApp = create<AppState>((set, get) => ({
       .filter((p) => !p.parent)
       .map((p) => projectLens(p.id, p.name)),
   ],
-  lens: () => get().lenses().find((l) => l.id === get().lensId) ?? BUILT_IN_LENSES[0]!,
+  lens: () => {
+    const s = get();
+    const found = s.lenses().find((l) => l.id === s.lensId);
+    if (found) return found;
+    const fallback = BUILT_IN_LENSES[0];
+    if (!fallback) throw new Error("no lenses defined");
+    return fallback;
+  },
 
   matched: () => {
     const s = get();

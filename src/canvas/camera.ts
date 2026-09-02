@@ -11,15 +11,21 @@ export interface Rect {
   h: number;
 }
 
-export const toScreen = (cam: Camera, vw: number, vh: number, wx: number, wy: number): [number, number] => [
-  (wx - cam.x) * cam.zoom + vw / 2,
-  (wy - cam.y) * cam.zoom + vh / 2,
-];
+export const toScreen = (
+  cam: Camera,
+  vw: number,
+  vh: number,
+  wx: number,
+  wy: number,
+): [number, number] => [(wx - cam.x) * cam.zoom + vw / 2, (wy - cam.y) * cam.zoom + vh / 2];
 
-export const toWorld = (cam: Camera, vw: number, vh: number, sx: number, sy: number): [number, number] => [
-  (sx - vw / 2) / cam.zoom + cam.x,
-  (sy - vh / 2) / cam.zoom + cam.y,
-];
+export const toWorld = (
+  cam: Camera,
+  vw: number,
+  vh: number,
+  sx: number,
+  sy: number,
+): [number, number] => [(sx - vw / 2) / cam.zoom + cam.x, (sy - vh / 2) / cam.zoom + cam.y];
 
 /** SPEC 4.2 — applying a lens fits the viewport to what matched. Navigation is filtering. */
 export function fitTo(rects: Rect[], vw: number, vh: number, pad = 110): Camera | null {

@@ -4,7 +4,18 @@ import type { HistoryEntry, Item, Project } from "../core/model";
 // per changed item. SPEC 9.4 — unknown keys are preserved, never dropped.
 
 const ITEM_KEYS = [
-  "id","kind","text","status","created","modified","resolved","due","project","pos","pinned","links",
+  "id",
+  "kind",
+  "text",
+  "status",
+  "created",
+  "modified",
+  "resolved",
+  "due",
+  "project",
+  "pos",
+  "pinned",
+  "links",
 ] as const;
 
 const KNOWN = new Set<string>(ITEM_KEYS);
@@ -51,8 +62,7 @@ export const parseNdjson = <T>(text: string, fn: (line: string) => T): T[] =>
     .map(fn);
 
 export const parseItems = (text: string) => parseNdjson(text, parseItem);
-export const parseProjects = (text: string) =>
-  parseNdjson(text, (l) => JSON.parse(l) as Project);
+export const parseProjects = (text: string) => parseNdjson(text, (l) => JSON.parse(l) as Project);
 export const parseHistory = (text: string) =>
   parseNdjson(text, (l) => JSON.parse(l) as HistoryEntry);
 

@@ -1,7 +1,14 @@
 import { mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { HistoryEntry, Item } from "../core/model";
-import { monthKey, parseHistory, parseItems, parseProjects, serializeItem, serializeItems } from "./parse";
+import {
+  monthKey,
+  parseHistory,
+  parseItems,
+  parseProjects,
+  serializeItem,
+  serializeItems,
+} from "./parse";
 import type { VaultData, VaultStore } from "./port";
 
 // SPEC 9 — records are one line each, grouped one file per calendar month of creation.

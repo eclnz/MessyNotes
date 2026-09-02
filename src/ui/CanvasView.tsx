@@ -3,14 +3,22 @@ import { type Camera, fitTo, toScreen, toWorld } from "../canvas/camera";
 import { WIDTH, clearLayoutCache } from "../canvas/layout";
 import { draw } from "../canvas/render";
 import { Scene } from "../canvas/scene";
-import { commands, NOW, useApp } from "./store";
+import { NOW, commands, useApp } from "./store";
 
 export function CanvasView() {
   const ref = useRef<HTMLCanvasElement>(null);
   const scene = useMemo(() => new Scene(), []);
   const [, force] = useState(0);
   const s = useApp();
-  const drag = useRef<{ mode: "pan" | "item"; id?: string; sx: number; sy: number; ox: number; oy: number; moved: boolean } | null>(null);
+  const drag = useRef<{
+    mode: "pan" | "item";
+    id?: string;
+    sx: number;
+    sy: number;
+    ox: number;
+    oy: number;
+    moved: boolean;
+  } | null>(null);
 
   const redraw = useCallback(() => {
     const canvas = ref.current;
@@ -32,6 +40,9 @@ export function CanvasView() {
     });
   }, [scene]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the extra entries are the
+  // redraw triggers — the canvas reads state directly rather than through React, so these
+  // are what tell it something changed.
   useEffect(() => {
     redraw();
   }, [redraw, s.version, s.cam, s.lensId, s.query, s.selected, s.editing]);
@@ -75,9 +86,24 @@ export function CanvasView() {
       const item = st.index.items.get(id);
       st.select(id);
       st.edit(null);
-      drag.current = { mode: "item", id, sx: wx, sy: wy, ox: item?.pos[0] ?? 0, oy: item?.pos[1] ?? 0, moved: false };
+      drag.current = {
+        mode: "item",
+        id,
+        sx: wx,
+        sy: wy,
+        ox: item?.pos[0] ?? 0,
+        oy: item?.pos[1] ?? 0,
+        moved: false,
+      };
     } else {
-      drag.current = { mode: "pan", sx: e.clientX, sy: e.clientY, ox: st.cam.x, oy: st.cam.y, moved: false };
+      drag.current = {
+        mode: "pan",
+        sx: e.clientX,
+        sy: e.clientY,
+        ox: st.cam.x,
+        oy: st.cam.y,
+        moved: false,
+      };
     }
   };
 
@@ -134,7 +160,11 @@ export function CanvasView() {
       const k = 1 - st.cam.zoom / zoom;
       st.setCam({ x: st.cam.x + (wx - st.cam.x) * k, y: st.cam.y + (wy - st.cam.y) * k, zoom });
     } else {
-      st.setCam({ ...st.cam, x: st.cam.x + e.deltaX / st.cam.zoom, y: st.cam.y + e.deltaY / st.cam.zoom });
+      st.setCam({
+        ...st.cam,
+        x: st.cam.x + e.deltaX / st.cam.zoom,
+        y: st.cam.y + e.deltaY / st.cam.zoom,
+      });
     }
     force((n) => n + 1);
   };

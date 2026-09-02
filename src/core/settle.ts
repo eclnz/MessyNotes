@@ -1,4 +1,4 @@
-import { type Item, DAY_MS } from "./model";
+import { DAY_MS, type Item } from "./model";
 
 // SPEC 3 — settling applies only to finished work and untouched orphan notes.
 

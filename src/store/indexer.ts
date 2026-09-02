@@ -52,7 +52,9 @@ export class VaultIndex {
       const outbound = item.links.filter((l) => this.items.has(l.to)).length;
       const linkedToActive = this.neighbours(item.id).some((n) => {
         const other = this.items.get(n);
-        return !!other && (other.status === "open" || other.kind === "milestone" || !!other.project);
+        return (
+          !!other && (other.status === "open" || other.kind === "milestone" || !!other.project)
+        );
       });
       this.tiers.set(item.id, tierOf({ item, inbound, outbound, linkedToActive, now }));
     }

@@ -1,7 +1,7 @@
-import type { Item, Kind } from "../core/model";
 import { clearLayoutCache } from "../canvas/layout";
-import { commands, NOW, useApp } from "./store";
 import { projectColor } from "../canvas/theme";
+import type { Item, Kind } from "../core/model";
+import { NOW, commands, useApp } from "./store";
 
 const KINDS: Kind[] = ["note", "task", "milestone"];
 
@@ -69,7 +69,11 @@ export function Inspector() {
       <dl className="facts">
         <Fact k="tier" v={tier} />
         {item.status && <Fact k="status" v={item.status} />}
-        <Fact k="due" v={item.due ?? "—"} warn={!!item.due && item.status === "open" && Date.parse(item.due) < Date.parse(NOW)} />
+        <Fact
+          k="due"
+          v={item.due ?? "—"}
+          warn={!!item.due && item.status === "open" && Date.parse(item.due) < Date.parse(NOW)}
+        />
         {pushes > 0 && <Fact k="due pushed" v={`${pushes}×`} warn={pushes > 1} />}
         <Fact k="created" v={item.created.slice(0, 10)} />
         <Fact k="modified" v={item.modified.slice(0, 10)} />
@@ -103,8 +107,14 @@ export function Inspector() {
 
       <Group label="Parent" items={parent ? [parent] : []} />
       <Group label="Children" items={children} />
-      <Group label="Blocks" items={blocks.map((l) => idx.items.get(l.to)).filter((i): i is Item => !!i)} />
-      <Group label="Evidence" items={evidence.map((b) => idx.items.get(b.from)).filter((i): i is Item => !!i)} />
+      <Group
+        label="Blocks"
+        items={blocks.map((l) => idx.items.get(l.to)).filter((i): i is Item => !!i)}
+      />
+      <Group
+        label="Evidence"
+        items={evidence.map((b) => idx.items.get(b.from)).filter((i): i is Item => !!i)}
+      />
 
       <p className="section-label">History</p>
       <ul className="history">

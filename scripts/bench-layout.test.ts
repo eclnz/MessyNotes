@@ -52,7 +52,7 @@ function countOverlaps(nodes: LayoutNode[], r: ReturnType<typeof solve>): number
 it("sweep kCluster at 225 nodes", () => {
   const { nodes, edges } = graph(25, 8);
   const clusters = findClusters(nodes, edges).filter((c) => c.members.length > 1);
-  const rows = ["  kCluster  iters   ms    overlaps  band spread", "  " + "-".repeat(46)];
+  const rows = ["  kCluster  iters   ms    overlaps  band spread", `  ${"-".repeat(46)}`];
   for (const kCluster of [0.05, 0.1, 0.2, 0.4, 0.8]) {
     const t = performance.now();
     const r = solve({ nodes, edges, options: { now: NOW, kCluster } });
@@ -66,13 +66,13 @@ it("sweep kCluster at 225 nodes", () => {
       `  ${kCluster.toFixed(2).padStart(8)}  ${String(r.stats.iterations).padStart(5)}  ${ms.toFixed(1).padStart(5)}  ${String(countOverlaps(nodes, r)).padStart(8)}  ${(spread / clusters.length).toFixed(1).padStart(11)}`,
     );
   }
-  console.log("\n" + rows.join("\n") + "\n");
+  console.log(`\n${rows.join("\n")}\n`);
 });
 
 it("bench", () => {
   const rows: string[] = [];
   const header = "  nodes  chains  iters  settled   ms    overlaps  band spread  coverage@1x";
-  rows.push(header, "  " + "-".repeat(header.length - 2));
+  rows.push(header, `  ${"-".repeat(header.length - 2)}`);
 
   for (const [chains, len] of [
     [4, 6],
@@ -112,5 +112,5 @@ it("bench", () => {
       `  ${String(nodes.length).padStart(5)}  ${String(chains).padStart(6)}  ${String(r.stats.iterations).padStart(5)}  ${String(r.stats.settled).padStart(7)}  ${ms.toFixed(1).padStart(5)}  ${String(overlaps).padStart(8)}  ${spread.toFixed(1).padStart(11)}  ${coverage.toFixed(0).padStart(10)}%`,
     );
   }
-  console.log("\n" + rows.join("\n") + "\n");
+  console.log(`\n${rows.join("\n")}\n`);
 });

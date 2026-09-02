@@ -21,7 +21,13 @@ export class Scene {
     for (const item of items) {
       const box = layoutItem(ctx, item);
       this.boxes.set(item.id, box);
-      entries.push({ minX: box.x, minY: box.y, maxX: box.x + box.w, maxY: box.y + box.h, id: item.id });
+      entries.push({
+        minX: box.x,
+        minY: box.y,
+        maxX: box.x + box.w,
+        maxY: box.y + box.h,
+        id: item.id,
+      });
     }
     this.tree.clear();
     this.tree.load(entries);
