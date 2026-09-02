@@ -6,3 +6,5 @@ dist/
 .lab.mjs
 .check-app.mjs
 .app.mjs
+.link.mjs
+.inbox.mjs

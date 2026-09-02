@@ -1,4 +1,4 @@
-import type { Link, ObjectType, Vault, VaultObject } from "../core/objects";
+import type { Link, ObjectType, Task, Vault, VaultObject } from "../core/objects";
 import { newId } from "./vault";
 
 // SPEC 12 — every mutation is one entry on one timeline, and undo restores the whole
@@ -35,6 +35,55 @@ export function createObject(
   return {
     vault: { ...vault, objects: [...vault.objects, object] },
     label: `Created a ${type}`,
+    subject: id,
+  };
+}
+
+/** SPEC 3.2 — quick capture: unlinked, unprojected, and off the canvas until placed. */
+export function captureToInbox(
+  vault: Vault,
+  type: "task" | "note",
+  title: string,
+  now: string,
+): CommandResult {
+  const created = createObject(vault, type, now, title);
+  const id = created.subject ?? "";
+  return {
+    vault: {
+      ...created.vault,
+      objects: created.vault.objects.map((o) =>
+        o.id === id && (o.type === "task" || o.type === "note") ? { ...o, inboxed: true } : o,
+      ),
+    },
+    label: `Captured a ${type}`,
+    subject: id,
+  };
+}
+
+/** SPEC 3.2 — placing an item is what puts it on the canvas. */
+export function placeOnCanvas(vault: Vault, id: string, now: string): CommandResult {
+  return {
+    vault: replace(vault, id, (o) =>
+      o.type === "task" || o.type === "note" ? touch({ ...o, inboxed: false }, now) : o,
+    ),
+    label: "Placed on the canvas",
+    subject: id,
+  };
+}
+
+/**
+ * SPEC 3.2 — un-placing removes project membership and takes the item off the canvas.
+ * Links are kept, and dependents stay waiting on it: an inboxed prerequisite is still
+ * unmet, which is the honest reading.
+ */
+export function moveToInbox(vault: Vault, id: string, now: string): CommandResult {
+  return {
+    vault: replace(vault, id, (o) =>
+      o.type === "task" || o.type === "note"
+        ? touch({ ...o, inboxed: true, project: undefined }, now)
+        : o,
+    ),
+    label: "Moved to the Inbox",
     subject: id,
   };
 }
@@ -141,6 +190,53 @@ export function addDependency(
     },
     label: "Linked a prerequisite",
     subject: dependent,
+  };
+}
+
+/**
+ * SPEC 4.1 — Done commits all source × target links in one operation, and therefore as
+ * one undo entry. Links that would create a cycle are refused individually; the rest of
+ * the batch still commits (SPEC 4.2).
+ */
+export function linkBatch(
+  vault: Vault,
+  sources: string[],
+  targets: string[],
+  kind: "connection" | "depends-on" | "leads-to",
+): CommandResult & { refused: string[][] } {
+  let next = vault;
+  const refused: string[][] = [];
+  let made = 0;
+
+  for (const source of sources) {
+    for (const target of targets) {
+      if (source === target) continue;
+      let step: CommandResult & { refused?: string[] };
+      if (kind === "connection") step = addConnection(next, source, target);
+      else if (kind === "depends-on") step = addDependency(next, source, target);
+      else step = addDependency(next, target, source);
+      if (step.refused) {
+        refused.push(step.refused);
+        continue;
+      }
+      if (step.label) made += 1;
+      next = step.vault;
+    }
+  }
+
+  const noun =
+    kind === "connection"
+      ? made === 1
+        ? "connection"
+        : "connections"
+      : made === 1
+        ? "dependency"
+        : "dependencies";
+  return {
+    vault: next,
+    label: made === 0 ? "" : `Made ${made} ${noun}`,
+    subject: sources[0],
+    refused,
   };
 }
 

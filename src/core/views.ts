@@ -1,5 +1,5 @@
 import type { Derived } from "./derived";
-import type { VaultObject } from "./objects";
+import { type VaultObject, isInboxed } from "./objects";
 
 // SPEC 7 — views are switchable lenses over one graph. They are designed, not
 // user-created: there is no "new view" and no duplication, which keeps every view
@@ -28,7 +28,8 @@ export interface View {
 
 const DAY = 86_400_000;
 const active = (o: VaultObject, c: ViewContext) => c.derived.tier.get(o.id) === "active";
-const isThing = (o: VaultObject) => o.type !== "project";
+// SPEC 3.2 — an inboxed item is hidden from the canvas in every view.
+const isThing = (o: VaultObject) => o.type !== "project" && !isInboxed(o);
 const editedWithin = (o: VaultObject, c: ViewContext, days: number) =>
   Date.parse(c.now) - Date.parse(o.modified) <= days * DAY;
 
@@ -42,7 +43,8 @@ export const VIEWS: View[] = [
     emphasises: (o, c) => {
       const { derived } = c;
       if (derived.overdue.has(o.id)) return true; // 1
-      const when = "due" in o ? (o.due ?? o.scheduled) : o.type === "event" ? o.date : undefined;
+      const when =
+        o.type === "task" ? (o.due ?? o.scheduled) : o.type === "event" ? o.date : undefined;
       if (when && Date.parse(when) - Date.parse(c.now) <= 7 * DAY) return true; // 2
       if (derived.recentlyCleared.has(o.id)) return true; // 3
       return editedWithin(o, c, 7); // 4
@@ -58,6 +60,7 @@ export const VIEWS: View[] = [
       if (o.type === "note") return false;
       if (o.type === "person" || o.type === "location") return false;
       if (o.type === "event") return true;
+      if (o.type !== "task") return false;
       // SPEC 7 — an undated task earns its place here by waiting, not by having a date.
       return Boolean(o.due ?? o.scheduled) || c.derived.waitingOn.has(o.id);
     },

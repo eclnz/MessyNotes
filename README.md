@@ -24,8 +24,11 @@ npm test         # layout engine acceptance suite
 npm run bench    # layout timings across 28–900 nodes
 ```
 
-Click a card to focus it, <kbd>Shift</kbd>+<kbd>→</kbd> to bring in the next hop,
-<kbd>Space</kbd> to complete, <kbd>1</kbd>–<kbd>7</kbd> for views, <kbd>⌘Z</kbd> to undo.
+Click a card to focus it, <kbd>Shift</kbd>-click to add to the selection,
+<kbd>Shift</kbd>+<kbd>→</kbd> to bring in the next hop, <kbd>Space</kbd> to complete,
+<kbd>L</kbd> to link and <kbd>D</kbd> to make the selection depend on what you pick next,
+<kbd>1</kbd>–<kbd>7</kbd> for views, <kbd>⌘Z</kbd> to undo. The Inbox on the left captures
+without deciding anything: <kbd>Enter</kbd> for a task, <kbd>⇧Enter</kbd> for a note.
 Changes persist locally; **reset** restores the example vault.
 
 ## What is built
@@ -34,7 +37,7 @@ Changes persist locally; **reset** restores the example vault.
 |---|---|
 | §2 Object model | Six types, links stored separately from objects |
 | §4.5 Dependency state | waiting / clear, computed from the graph, never stored |
-| §5.1 Layout | Time+Spring, Time grid, Spring; granularity adapts to the span |
+| §5.1 Placement | Force-directed, no time axis; a prerequisite sits left of what depends on it |
 | §5.2 Clustering | Dependency chains only; a shared person never merges two |
 | §5.3 Mirrors | People, locations and reference notes appear once per cluster |
 | §5.5 Projects | Visible regions, nested, measured around their members |
@@ -44,17 +47,17 @@ Changes persist locally; **reset** restores the example vault.
 | §8 Archive | Auto-archive after the global delay; an archived prerequisite counts as met |
 | §12 Undo | One timeline, snapshots, restores the view and focus it happened in |
 | §16 Notifications | Date pills and overdue badges on the view switcher |
-| §19.2 Position | Due, then scheduled, then inferred from the chain, then "No date" |
-| §19.5 Overdue | Its own column, order-preserving |
+| §19.2 Dates | What a card says and how it is treated, never where it sits |
+| §19.5 Overdue | A state a card wears, with a red pill and a count on the switcher |
+| §3.2 Inbox | Quick capture, two-way; un-placing keeps links and dates |
+| §4.1–4.2 Link mode | Select, choose targets, commit the batch as one undo entry; cycles refused |
 | §20 Events | First-class, on both sides of a dependency, "didn't happen" |
 
 ## What is not built yet
 
-The Inbox (§3.2), Link and Dependency mode (§4.1–4.3), subtasks (§10), templates (§14),
-calendar import (§15), List mode (§17), recurrence projection (§19.4), event spans across
-columns (§20.2), cluster collapse into summary cards (§5.2), and animation (§5.4).
-
-Linking commands exist and are cycle-checked; there is no UI for them yet.
+Drag-to-link (§4.3), subtasks (§10), templates (§14), calendar import (§15), List mode
+(§17), recurrence projection (§19.4), cluster collapse into summary cards (§5.2), and
+animation (§5.4).
 
 ## The example vault
 

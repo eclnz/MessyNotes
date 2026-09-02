@@ -19,6 +19,9 @@ export interface HistoryEntry {
   subject?: string;
 }
 
+/** SPEC 4.1, 4.2 — a mode that persists until it is committed or cancelled. */
+export type LinkKind = "connection" | "depends-on" | "leads-to";
+
 export interface AppState {
   vault: Vault;
   viewId: string;
@@ -27,6 +30,10 @@ export interface AppState {
   editing?: string;
   query: string;
   hops: number;
+  /** Multi-select: the sources a link would be made from (SPEC 4.1). */
+  selection: string[];
+  linking?: LinkKind;
+  targets: string[];
   now: string;
   archiveDelayDays: number;
   past: HistoryEntry[];
@@ -42,6 +49,10 @@ export interface AppState {
   select: (id?: string) => void;
   edit: (id?: string) => void;
   setQuery: (q: string) => void;
+  toggleSelected: (id: string) => void;
+  startLinking: (kind: LinkKind) => void;
+  toggleTarget: (id: string) => void;
+  cancelLinking: () => void;
   setHops: (n: number) => void;
   say: (message?: string) => void;
   reset: (vault: Vault) => void;
@@ -55,6 +66,8 @@ export const useApp = create<AppState>((set, get) => ({
   viewId: VIEWS[0]?.id ?? "active",
   query: "",
   hops: 1,
+  selection: [],
+  targets: [],
   now: NOW,
   archiveDelayDays: 3,
   past: [],
@@ -133,9 +146,37 @@ export const useApp = create<AppState>((set, get) => ({
   },
 
   // SPEC 12 — pure navigation is not on the timeline.
-  setView: (id) => set({ viewId: id, focus: undefined, hops: 1 }),
-  setFocus: (id) => set({ focus: id, hops: 1, selected: id }),
-  select: (id) => set({ selected: id }),
+  // SPEC 4.1 — selection is cleared when the view changes; carrying it across views
+  // is not worth the complexity it creates.
+  setView: (id) =>
+    set({ viewId: id, focus: undefined, hops: 1, selection: [], linking: undefined, targets: [] }),
+  setFocus: (id) => set({ focus: id, hops: 1, selected: id, selection: id ? [id] : [] }),
+  select: (id) => set({ selected: id, selection: id ? [id] : [] }),
+
+  toggleSelected: (id) =>
+    set((s) => ({
+      selection: s.selection.includes(id)
+        ? s.selection.filter((x) => x !== id)
+        : [...s.selection, id],
+      selected: id,
+    })),
+
+  startLinking: (kind) => {
+    const s = get();
+    const sources = s.selection.length > 0 ? s.selection : s.selected ? [s.selected] : [];
+    if (sources.length === 0) {
+      set({ toast: "Select something to link from first" });
+      return;
+    }
+    set({ linking: kind, selection: sources, targets: [] });
+  },
+
+  toggleTarget: (id) =>
+    set((s) => ({
+      targets: s.targets.includes(id) ? s.targets.filter((x) => x !== id) : [...s.targets, id],
+    })),
+
+  cancelLinking: () => set({ linking: undefined, targets: [] }),
   edit: (id) => set({ editing: id, selected: id ?? get().selected }),
   setQuery: (query) => set({ query }),
   setHops: (hops) => set({ hops: Math.max(1, Math.min(4, hops)) }),
@@ -152,3 +193,8 @@ export const useApp = create<AppState>((set, get) => ({
     });
   },
 }));
+
+// Dev-only handle so the harness can drive the app the way a person would.
+if (import.meta.env.DEV) {
+  (window as unknown as { __app: typeof useApp }).__app = useApp;
+}

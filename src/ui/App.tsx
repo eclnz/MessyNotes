@@ -5,7 +5,9 @@ import { buildScene } from "../scene/build";
 import { useApp } from "../store/app";
 import * as cmd from "../store/commands";
 import { exampleVault } from "../store/vault";
+import { Inbox } from "./Inbox";
 import { Inspector } from "./Inspector";
+import { LinkBar } from "./LinkBar";
 
 export function App() {
   const app = useApp();
@@ -50,10 +52,26 @@ export function App() {
         return;
       }
       if (e.key === "Escape") {
+        if (s.linking) return s.cancelLinking();
         s.setFocus(undefined);
         s.select(undefined);
         return;
       }
+      // SPEC 9 — L links, D makes the selection depend on what you pick next.
+      if (e.key.toLowerCase() === "l" && !s.linking) {
+        e.preventDefault();
+        return s.startLinking("connection");
+      }
+      if (e.key.toLowerCase() === "d" && !s.linking) {
+        e.preventDefault();
+        return s.startLinking("depends-on");
+      }
+      if (e.key === "Enter" && s.linking) {
+        e.preventDefault();
+        document.querySelector<HTMLButtonElement>(".linkbar .primary")?.click();
+        return;
+      }
+      if (s.linking) return;
       if (e.key === "/") {
         e.preventDefault();
         document.querySelector<HTMLInputElement>(".search")?.focus();
@@ -152,7 +170,11 @@ export function App() {
       </p>
 
       <main>
-        <CanvasView scene={scene} />
+        <Inbox />
+        <div className="stage">
+          <CanvasView scene={scene} />
+          <LinkBar />
+        </div>
         <Inspector scene={scene} />
       </main>
 

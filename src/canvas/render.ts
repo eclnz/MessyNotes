@@ -17,6 +17,10 @@ export interface DrawInput {
   focus?: string;
   selected?: string;
   arrows: ArrowPolicy;
+  /** SPEC 4.1 — link mode: sources pulse, chosen targets are numbered, nothing commits. */
+  linking?: boolean;
+  sources: string[];
+  targets: string[];
 }
 
 /** Below this the plane reads as a graph: nodes collapse to dots (SPEC 5.2). */
@@ -53,6 +57,42 @@ export function draw(canvas: HTMLCanvasElement, input: DrawInput): void {
     const y = sy(place.y) - (node.height * z) / 2;
     drawObject(ctx, input, object, node.id, x, y, node.width * z, node.height * z, z);
   }
+  if (input.linking) drawLinkPreview(ctx, input, sx, sy);
+  ctx.globalAlpha = 1;
+}
+
+/** Dashed previews from every source to every chosen target. Nothing is committed. */
+function drawLinkPreview(
+  ctx: CanvasRenderingContext2D,
+  input: DrawInput,
+  sx: (x: number) => number,
+  sy: (y: number) => number,
+) {
+  const at = (objectId: string) => {
+    for (const node of input.scene.nodes) {
+      if (objectIdOf(node.id) !== objectId) continue;
+      const p = input.scene.layout.placements.get(node.id);
+      if (p) return p;
+    }
+    return undefined;
+  };
+  ctx.globalAlpha = 0.85;
+  ctx.strokeStyle = T.accent;
+  ctx.lineWidth = 1.4;
+  ctx.setLineDash([5, 4]);
+  for (const source of input.sources) {
+    const a = at(source);
+    if (!a) continue;
+    for (const target of input.targets) {
+      const b = at(target);
+      if (!b) continue;
+      ctx.beginPath();
+      ctx.moveTo(sx(a.x), sy(a.y));
+      ctx.lineTo(sx(b.x), sy(b.y));
+      ctx.stroke();
+    }
+  }
+  ctx.setLineDash([]);
   ctx.globalAlpha = 1;
 }
 
@@ -287,15 +327,34 @@ function drawObject(
     ctx.fillText(`×${copies}`, x + w - 20 * z, y + h / 2);
   }
 
-  const objectSelected = input.selected === o.id;
+  const isSource = input.sources.includes(o.id);
+  const targetIndex = input.targets.indexOf(o.id);
+  const objectSelected = input.selected === o.id || input.sources.includes(o.id);
   const focused = input.focus === o.id;
-  if (objectSelected || focused) {
+
+  if (objectSelected || focused || isSource) {
     ctx.globalAlpha = 1;
     ctx.strokeStyle = T.accent;
-    ctx.lineWidth = focused ? 2.2 : 1.6;
+    ctx.lineWidth = isSource ? 2.6 : focused ? 2.2 : 1.6;
+    ctx.setLineDash(isSource && input.linking ? [6, 3] : []);
     ctx.beginPath();
     ctx.roundRect(x - 3, y - 3, w + 6, h + 6, (pill ? h / 2 : 7) * z + 3);
     ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  if (targetIndex >= 0) {
+    ctx.globalAlpha = 1;
+    const r = 9;
+    ctx.fillStyle = T.accent;
+    ctx.beginPath();
+    ctx.arc(x + w - 2, y - 2, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#fff";
+    ctx.font = "600 10px ui-monospace, SFMono-Regular, monospace";
+    ctx.textAlign = "center";
+    ctx.fillText(String(targetIndex + 1), x + w - 2, y - 1);
+    ctx.textAlign = "left";
   }
   ctx.globalAlpha = 1;
   void nodeId;

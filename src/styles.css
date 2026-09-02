@@ -380,3 +380,222 @@ kbd {
   padding: 1px 4px;
   color: var(--muted);
 }
+
+/* ---------- link mode (SPEC 4.1) ---------- */
+
+.stage {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+}
+
+.linkbar {
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 12px;
+  background: #fff;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  box-shadow: 0 6px 22px rgba(16, 26, 28, 0.16);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+.linkbar .what strong {
+  font-weight: 650;
+}
+.linkbar .sep,
+.linkbar .chosen,
+.linkbar .tip {
+  color: var(--faint);
+}
+.linkbar .chosen {
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+.linkbar .over {
+  color: var(--warn);
+}
+.linkbar .tip {
+  font-size: 11.5px;
+  padding-right: 4px;
+}
+.linkbar .spacer {
+  width: 6px;
+}
+.linkbar button {
+  font: inherit;
+  font-size: 12px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--rule);
+  background: #fff;
+  cursor: pointer;
+}
+.linkbar button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+/* ---------- inbox (SPEC 3.2) ---------- */
+
+.inbox {
+  width: 224px;
+  flex: none;
+  border-right: 1px solid var(--rule);
+  background: var(--panel);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.inbox header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 12px 6px;
+}
+.inbox .collapse {
+  font: inherit;
+  font-size: 11px;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  font-family: var(--mono);
+  color: var(--faint);
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+}
+.inbox .collapse:hover {
+  color: var(--accent);
+}
+.inbox .n {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  border-radius: 999px;
+  padding: 1px 6px;
+  background: #e3eae9;
+  color: var(--muted);
+}
+.inbox .n.overdue {
+  background: var(--warn);
+  color: #fff;
+}
+.inbox .sort {
+  margin-left: auto;
+  font: inherit;
+  font-size: 10.5px;
+  color: var(--faint);
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+.capture {
+  font: inherit;
+  font-size: 12.5px;
+  margin: 0 12px 8px;
+  padding: 6px 9px;
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  background: #fff;
+}
+.capture:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px #d7e9e9;
+}
+.inbox .empty {
+  margin: 4px 12px;
+  font-size: 11.5px;
+  color: var(--faint);
+  line-height: 1.6;
+}
+.inbox ul {
+  list-style: none;
+  margin: 0;
+  padding: 0 8px 16px;
+  overflow-y: auto;
+}
+.inbox .row {
+  width: 100%;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  padding: 6px 6px;
+  border: none;
+  border-radius: 5px;
+  background: none;
+  cursor: pointer;
+  color: var(--ink);
+  line-height: 1.35;
+}
+.inbox .row:hover {
+  background: #e9efee;
+}
+.inbox .kind {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--faint);
+  flex: none;
+}
+.inbox .kind.note {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--faint);
+}
+.inbox .text {
+  flex: 1;
+}
+.inbox .links,
+.inbox .when {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  color: var(--faint);
+  flex: none;
+}
+.inbox .when.overdue {
+  color: var(--warn);
+  font-weight: 600;
+}
+
+.inbox-collapsed {
+  flex: none;
+  width: 30px;
+  border: none;
+  border-right: 1px solid var(--rule);
+  background: var(--panel);
+  cursor: pointer;
+  writing-mode: vertical-rl;
+  font: inherit;
+  font-size: 11px;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  font-family: var(--mono);
+  color: var(--faint);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px 0;
+}
+.inbox-collapsed .n {
+  writing-mode: horizontal-tb;
+  font-size: 9.5px;
+  border-radius: 999px;
+  padding: 1px 5px;
+  background: #e3eae9;
+  color: var(--muted);
+}
+.inbox-collapsed .n.overdue {
+  background: var(--warn);
+  color: #fff;
+}

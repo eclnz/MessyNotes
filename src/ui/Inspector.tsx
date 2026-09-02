@@ -118,6 +118,15 @@ export function Inspector({ scene }: { scene: Scene }) {
             {object.didNotHappen ? "It did happen" : "Didn't happen"}
           </button>
         )}
+        {(object.type === "task" || object.type === "note") && (
+          <button
+            type="button"
+            title="Off the canvas, links kept"
+            onClick={() => app.apply(cmd.moveToInbox(app.vault, object.id, app.now))}
+          >
+            To Inbox
+          </button>
+        )}
         <button type="button" onClick={() => app.apply(cmd.deleteObject(app.vault, object.id))}>
           Delete
         </button>

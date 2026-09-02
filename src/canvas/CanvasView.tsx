@@ -41,6 +41,9 @@ export function CanvasView({ scene }: { scene: Scene }) {
       focus: app.focus,
       selected: app.selected,
       arrows: app.view().arrows,
+      linking: app.linking !== undefined,
+      sources: app.linking ? app.selection : app.selection,
+      targets: app.targets,
     });
   }, [scene, camera, byId, projects, app]);
 
@@ -110,10 +113,18 @@ export function CanvasView({ scene }: { scene: Scene }) {
         pan.current = null;
         if (!p || p.moved) return;
         const id = hit(e.clientX, e.clientY);
-        if (id) app.setFocus(id);
-        else {
+        // SPEC 4.1 — in link mode a click chooses a target; it does not commit anything.
+        if (app.linking) {
+          if (id) app.toggleTarget(id);
+          return;
+        }
+        if (!id) {
           app.setFocus(undefined);
           app.select(undefined);
+        } else if (e.shiftKey) {
+          app.toggleSelected(id);
+        } else {
+          app.setFocus(id);
         }
       }}
       onDoubleClick={(e) => {

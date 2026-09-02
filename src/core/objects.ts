@@ -29,6 +29,8 @@ export interface Task extends Base {
   resolved?: string;
   /** SPEC 8.2 — a per-object override of the global archive delay. */
   archiveAfterDays?: number;
+  /** SPEC 3.2 — captured but not yet placed: kept off the canvas, links and dates intact. */
+  inboxed?: boolean;
 }
 
 export interface Note extends Base {
@@ -37,6 +39,8 @@ export interface Note extends Base {
   body?: string;
   project?: string;
   attachments?: string[];
+  /** SPEC 3.2 — captured but not yet placed. */
+  inboxed?: boolean;
 }
 
 export interface Person extends Base {
@@ -100,3 +104,7 @@ export const dateOf = (o: VaultObject): string | undefined => {
   if (o.type === "task") return o.due ?? o.scheduled;
   return undefined;
 };
+
+/** SPEC 3.2 — an inboxed item is off the canvas until it is placed. */
+export const isInboxed = (o: VaultObject): boolean =>
+  (o.type === "task" || o.type === "note") && o.inboxed === true;
