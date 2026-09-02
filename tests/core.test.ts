@@ -2,8 +2,8 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { inferKind } from "../src/core/infer";
 import type { Item } from "../src/core/model";
-import { parseItem, serializeItem } from "../src/store/parse";
 import { tierOf } from "../src/core/settle";
+import { parseItem, serializeItem } from "../src/store/parse";
 
 const base = (over: Partial<Item> = {}): Item => ({
   id: "01TEST",
@@ -39,22 +39,35 @@ describe("settling (SPEC 3)", () => {
 
   it("settles a finished chore after three days", () => {
     const item = base({ status: "done", resolved: "2026-08-18T10:00:00Z" });
-    expect(tierOf({ item, inbound: 0, outbound: 0, linkedToActive: false, now: NOW })).toBe("settled");
+    expect(tierOf({ item, inbound: 0, outbound: 0, linkedToActive: false, now: NOW })).toBe(
+      "settled",
+    );
   });
 
   it("keeps finished project work forever", () => {
     const item = base({ status: "done", resolved: "2020-02-01T10:00:00Z", project: "billing" });
-    expect(tierOf({ item, inbound: 0, outbound: 0, linkedToActive: false, now: NOW })).toBe("active");
+    expect(tierOf({ item, inbound: 0, outbound: 0, linkedToActive: false, now: NOW })).toBe(
+      "active",
+    );
   });
 
   it("settles an untouched orphan note after thirty days", () => {
-    const item = base({ kind: "note", status: undefined, created: "2026-07-05T09:00:00Z", modified: "2026-07-05T09:00:00Z" });
-    expect(tierOf({ item, inbound: 0, outbound: 0, linkedToActive: false, now: NOW })).toBe("settled");
+    const item = base({
+      kind: "note",
+      status: undefined,
+      created: "2026-07-05T09:00:00Z",
+      modified: "2026-07-05T09:00:00Z",
+    });
+    expect(tierOf({ item, inbound: 0, outbound: 0, linkedToActive: false, now: NOW })).toBe(
+      "settled",
+    );
   });
 
   it("parks only when the user says so", () => {
     const item = base({ status: "parked" });
-    expect(tierOf({ item, inbound: 0, outbound: 0, linkedToActive: false, now: NOW })).toBe("parked");
+    expect(tierOf({ item, inbound: 0, outbound: 0, linkedToActive: false, now: NOW })).toBe(
+      "parked",
+    );
   });
 });
 
