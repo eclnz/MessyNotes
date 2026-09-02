@@ -484,6 +484,8 @@ Events participate in dependencies in **both directions**:
 
 ### Layout
 - Exact spring constants and cluster-repulsion tuning; needs prototyping with real data.
+- **Overdue column vs the backwards-arrow warning.** §5.1 puts X on the due date, but §19.5 pulls overdue items into their own column left of Today. An overdue *dependent* therefore sits left of a prerequisite that isn't overdue, tripping the §4.5 scheduling-conflict arrow when the schedule is actually fine. Does the warning ignore the Overdue column, or do overdue cards keep a ghost at their true date for arrow purposes?
+- **Does layout freeze during a drag?** §4.3 arms targets on hover and resolves on release; §5.4 animates every layout change over ~250 ms. If anything re-solves mid-drag, targets slide out from under the cursor — in exactly the crowded grid the release-not-hover rule exists to survive. Presumed yes, but it needs stating.
 - A dependency chain that spans two sibling projects: which region hosts the arrow's midpoint, and does the chain count as one cluster or two for collapse purposes?
 - How do project regions behave in Spring-only mode where there's no shared time axis to align them?
 
@@ -508,6 +510,9 @@ Events participate in dependencies in **both directions**:
 
 ### Time model
 - Does a materialised-but-untouched-again occurrence ever de-materialise (e.g. after *Reset to series*)?
+
+### Undo
+- **An entry whose context no longer exists.** §12 keeps 100 entries across sessions, each restoring the view and focus target active at the time. Undoing something from last week can point at a view since hidden (§7.3) or a focus object since deleted. Fall back to the current view, or to Active, or refuse to navigate and just say what was undone?
 
 ### Deferred to v2+
 - Manual position override / pin in place.
