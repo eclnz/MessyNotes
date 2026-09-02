@@ -39,6 +39,8 @@ export interface LayoutOptions {
   kConn: number;
   kCluster: number;
   kProject: number;
+  /** Weak pull back toward a node's seeded position; see the note in solve.ts. */
+  kHome: number;
   repel: number;
   /** Adjacent-column repulsion is weaker than same-column. */
   adjacentRepel: number;
@@ -60,6 +62,7 @@ export const DEFAULTS: LayoutOptions = {
   kConn: 0.126, // ≈ 0.3 · kDep (SPEC 5.6)
   kCluster: 0.18,
   kProject: 0.12,
+  kHome: 0.06,
   repel: 1400,
   adjacentRepel: 0.5,
   damping: 0.82,
@@ -89,7 +92,9 @@ export interface Cluster {
 
 export interface Placement {
   id: string;
+  /** Left edge of the node's column. */
   x: number;
+  /** Vertical centre of the node. */
   y: number;
   column: number;
 }

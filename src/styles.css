@@ -385,3 +385,61 @@ kbd {
   padding: 1px 4px;
   color: var(--muted);
 }
+
+/* ---------- layout lab (dev harness) ---------- */
+
+.lab {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.lab-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--rule);
+  flex: none;
+}
+.lab-title {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--faint);
+  margin-right: 8px;
+}
+.lab-bar button {
+  font: inherit;
+  font-size: 12px;
+  padding: 3px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  background: #fff;
+  color: var(--muted);
+  cursor: pointer;
+}
+.lab-bar button.on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+.lab-sep {
+  width: 1px;
+  height: 18px;
+  background: var(--rule);
+  margin: 0 6px;
+}
+.lab-stats {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--faint);
+}
+.lab-canvas {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  display: block;
+}

@@ -57,6 +57,8 @@ export function solve(input: SolveInput): LayoutResult {
   });
 
   const bands = seedPositions(nodes, edges, clusters, index, col, y, h, opts, input.previous);
+  // Captured after seeding: every node's rest position if nothing else acts on it.
+  const home = [...y];
   pinOverdue(nodes, axis, col, y, h, pinned, opts);
 
   let iterations = 0;
@@ -81,6 +83,7 @@ export function solve(input: SolveInput): LayoutResult {
       clusterOf,
       frozen,
       bands,
+      home,
     });
     iterations = r.iterations;
     residual = r.residual;
@@ -245,10 +248,11 @@ interface RelaxArgs {
   clusterOf: number[];
   frozen: Set<number>;
   bands: (number | undefined)[];
+  home: number[];
 }
 
 function relax(a: RelaxArgs): { iterations: number; residual: number; settled: boolean } {
-  const { nodes, edges, opts, index, y, vy, col, h, pinned, clusterOf, frozen, bands } = a;
+  const { nodes, edges, opts, index, y, vy, col, h, pinned, clusterOf, frozen, bands, home } = a;
   const n = nodes.length;
   const force = new Array<number>(n).fill(0);
 
@@ -296,6 +300,15 @@ function relax(a: RelaxArgs): { iterations: number; residual: number; settled: b
       const band = bands[clusterOf[i] ?? 0];
       if (band === undefined) continue;
       force[i] = (force[i] ?? 0) + opts.kCluster * (band - (y[i] ?? 0));
+    }
+
+    // Every node gets a weak pull back toward where it was seeded. Without it a node in
+    // no chain — a loose note, an unlinked task — has no rest position at all: repulsion
+    // pushes it and nothing pulls back, so a crowded column drifts apart indefinitely
+    // and the solve never settles. Real vaults are mostly such nodes, which is why the
+    // synthetic benchmark never showed this.
+    for (let i = 0; i < n; i++) {
+      force[i] = (force[i] ?? 0) + opts.kHome * ((home[i] ?? 0) - (y[i] ?? 0));
     }
 
     for (const p of projects) {
