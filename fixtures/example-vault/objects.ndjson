@@ -1,0 +1,70 @@
+{"id":"pr-billing","type":"project","name":"Billing migration","hue":190,"created":"2026-06-02T09:00:00Z","modified":"2026-06-02T09:00:00Z"}
+{"id":"pr-webhooks","type":"project","name":"Webhook delivery","parent":"pr-billing","hue":205,"created":"2026-07-14T09:00:00Z","modified":"2026-07-14T09:00:00Z"}
+{"id":"pr-review","type":"project","name":"Performance review","hue":268,"created":"2026-08-03T09:00:00Z","modified":"2026-08-03T09:00:00Z"}
+{"id":"pr-climb","type":"project","name":"Climbing","hue":22,"created":"2026-06-20T09:00:00Z","modified":"2026-06-20T09:00:00Z"}
+{"id":"pr-guitar","type":"project","name":"Guitar","hue":96,"created":"2026-07-01T09:00:00Z","modified":"2026-07-01T09:00:00Z"}
+{"id":"pe-dana","type":"person","name":"Dana","projects":["pr-billing"],"created":"2026-06-02T09:00:00Z","modified":"2026-06-02T09:00:00Z"}
+{"id":"pe-sam","type":"person","name":"Sam","projects":["pr-review"],"created":"2026-08-03T09:00:00Z","modified":"2026-08-03T09:00:00Z"}
+{"id":"pe-marcus","type":"person","name":"Marcus","projects":["pr-review"],"created":"2026-06-02T09:00:00Z","modified":"2026-06-02T09:00:00Z"}
+{"id":"pe-jo","type":"person","name":"Jo","created":"2026-07-01T09:00:00Z","modified":"2026-07-01T09:00:00Z"}
+{"id":"pe-alex","type":"person","name":"Alex","created":"2026-08-02T09:00:00Z","modified":"2026-08-02T09:00:00Z"}
+{"id":"pe-mum","type":"person","name":"Mum","created":"2026-06-01T09:00:00Z","modified":"2026-06-01T09:00:00Z"}
+{"id":"lo-office","type":"location","name":"The office","address":"Featherston St","projects":["pr-billing"],"created":"2026-06-02T09:00:00Z","modified":"2026-06-02T09:00:00Z"}
+{"id":"lo-gym","type":"location","name":"The climbing gym","address":"Adelaide Rd","projects":["pr-climb"],"created":"2026-06-20T09:00:00Z","modified":"2026-06-20T09:00:00Z"}
+{"id":"lo-depot","type":"location","name":"Courier depot","address":"Cuba St","created":"2026-08-24T09:00:00Z","modified":"2026-08-24T09:00:00Z"}
+{"id":"lo-nelson","type":"location","name":"Nelson","created":"2026-08-19T09:00:00Z","modified":"2026-08-19T09:00:00Z"}
+{"id":"lo-pharmacy","type":"location","name":"The pharmacy","created":"2026-08-18T09:00:00Z","modified":"2026-08-18T09:00:00Z"}
+{"id":"ev-standup","type":"event","title":"Team standup","date":"2026-08-31","recurrence":"weekly:MO","project":"pr-billing","created":"2026-06-02T09:00:00Z","modified":"2026-06-02T09:00:00Z"}
+{"id":"ev-1on1","type":"event","title":"1:1 with Marcus","date":"2026-09-02","project":"pr-review","created":"2026-08-03T09:00:00Z","modified":"2026-08-03T09:00:00Z"}
+{"id":"ev-cutover","type":"event","title":"Billing cutover window","date":"2026-10-30","durationDays":2,"project":"pr-billing","created":"2026-06-02T09:00:00Z","modified":"2026-06-02T09:00:00Z"}
+{"id":"ev-review","type":"event","title":"Performance review meeting","date":"2026-09-30","project":"pr-review","created":"2026-08-03T09:00:00Z","modified":"2026-08-03T09:00:00Z"}
+{"id":"ev-course","type":"event","title":"Lead climbing course","date":"2026-09-13","durationDays":2,"project":"pr-climb","created":"2026-08-14T09:00:00Z","modified":"2026-08-14T09:00:00Z"}
+{"id":"ev-wedding","type":"event","title":"Wedding in Nelson","date":"2026-11-07","durationDays":2,"created":"2026-08-19T09:00:00Z","modified":"2026-08-19T09:00:00Z"}
+{"id":"ev-dinner","type":"event","title":"Dinner with Alex","date":"2026-08-27","created":"2026-08-25T09:00:00Z","modified":"2026-08-25T09:00:00Z"}
+{"id":"ev-birthday","type":"event","title":"Mum's birthday","date":"2026-09-12","created":"2026-08-02T09:00:00Z","modified":"2026-08-02T09:00:00Z"}
+{"id":"t-backfill","type":"task","title":"Backfill the 2024 invoices","due":"2026-08-28","project":"pr-billing","status":"open","created":"2026-07-08T09:00:00Z","modified":"2026-07-08T09:00:00Z"}
+{"id":"t-currencies","type":"task","title":"Ask Dana which currencies actually still get used","project":"pr-billing","status":"open","created":"2026-08-25T09:00:00Z","modified":"2026-08-25T09:00:00Z"}
+{"id":"t-runbook","type":"task","title":"Write the rollback runbook","due":"2026-09-04","project":"pr-billing","status":"open","created":"2026-08-19T09:00:00Z","modified":"2026-08-19T09:00:00Z"}
+{"id":"t-comms","type":"task","title":"Draft the customer comms for the cutover","due":"2026-09-25","project":"pr-billing","status":"open","created":"2026-07-22T09:00:00Z","modified":"2026-07-22T09:00:00Z"}
+{"id":"t-verify","type":"task","title":"Verify the first invoices after cutover","project":"pr-billing","status":"open","created":"2026-08-25T09:00:00Z","modified":"2026-08-25T09:00:00Z"}
+{"id":"t-plancodes","type":"task","title":"Map the old plan codes onto the new tiers","status":"done","resolved":"2026-08-20T15:00:00Z","project":"pr-billing","created":"2026-06-11T09:00:00Z","modified":"2026-06-11T09:00:00Z"}
+{"id":"t-retro","type":"task","title":"Retro on the cutover attempt that failed","status":"done","resolved":"2026-08-12T14:00:00Z","project":"pr-billing","created":"2026-08-05T09:00:00Z","modified":"2026-08-05T09:00:00Z"}
+{"id":"n-months","type":"note","title":"Finance only need the last 18 months, not the whole history","project":"pr-billing","created":"2026-07-08T09:00:00Z","modified":"2026-07-08T09:00:00Z"}
+{"id":"n-monthend","type":"note","title":"Cutover has to miss month-end \u2014 finance close runs the 1st to the 4th","project":"pr-billing","created":"2026-08-05T09:00:00Z","modified":"2026-08-05T09:00:00Z"}
+{"id":"t-repro","type":"task","title":"Reproduce the double-fire locally","project":"pr-webhooks","status":"open","created":"2026-07-14T09:00:00Z","modified":"2026-07-14T09:00:00Z"}
+{"id":"t-idem","type":"task","title":"Add idempotency keys to the delivery table","due":"2026-09-11","project":"pr-webhooks","status":"open","created":"2026-08-11T09:00:00Z","modified":"2026-08-11T09:00:00Z"}
+{"id":"t-idem-done","type":"task","title":"Webhook delivery is idempotent","due":"2026-10-16","project":"pr-webhooks","status":"open","created":"2026-07-14T09:00:00Z","modified":"2026-07-14T09:00:00Z"}
+{"id":"t-backoff","type":"task","title":"Why does the retry loop not respect the backoff config?","project":"pr-webhooks","status":"open","created":"2026-08-24T09:00:00Z","modified":"2026-08-24T09:00:00Z"}
+{"id":"n-doublefire","type":"note","title":"Prod retries double-fire when the first attempt 500s \u2014 seen it three times","project":"pr-webhooks","created":"2026-07-14T09:00:00Z","modified":"2026-07-14T09:00:00Z"}
+{"id":"t-self","type":"task","title":"Write the self-assessment","due":"2026-09-12","project":"pr-review","status":"open","created":"2026-08-03T09:00:00Z","modified":"2026-08-03T09:00:00Z"}
+{"id":"t-numbers","type":"task","title":"Pull the numbers out of the billing migration","project":"pr-review","status":"open","created":"2026-08-22T09:00:00Z","modified":"2026-08-22T09:00:00Z"}
+{"id":"t-peer","type":"task","title":"Ask Sam for peer feedback","due":"2026-09-05","project":"pr-review","status":"open","created":"2026-08-18T09:00:00Z","modified":"2026-08-18T09:00:00Z"}
+{"id":"n-impact","type":"note","title":"Lead with impact, not activity \u2014 that was the whole note from the last 1:1","project":"pr-review","created":"2026-08-10T09:00:00Z","modified":"2026-08-10T09:00:00Z"}
+{"id":"t-bookcourse","type":"task","title":"Book the lead course","due":"2026-09-06","project":"pr-climb","status":"open","created":"2026-08-14T09:00:00Z","modified":"2026-08-14T09:00:00Z"}
+{"id":"t-clip","type":"task","title":"Practise clipping on the auto-belay","project":"pr-climb","status":"open","created":"2026-08-14T09:00:00Z","modified":"2026-08-14T09:00:00Z"}
+{"id":"t-gymsub","type":"task","title":"Renew the gym membership","due":"2026-08-31","project":"pr-climb","status":"open","created":"2026-08-20T09:00:00Z","modified":"2026-08-20T09:00:00Z"}
+{"id":"t-carabiner","type":"task","title":"Replace the worn belay carabiner","status":"done","resolved":"2026-08-19T18:00:00Z","project":"pr-climb","created":"2026-08-12T09:00:00Z","modified":"2026-08-12T09:00:00Z"}
+{"id":"n-shoulder","type":"note","title":"Right shoulder still twinges on overhangs \u2014 ease off for a fortnight","project":"pr-climb","created":"2026-08-23T09:00:00Z","modified":"2026-08-23T09:00:00Z"}
+{"id":"n-v4","type":"note","title":"The V4 on the blue set finally went clean","project":"pr-climb","created":"2026-08-16T09:00:00Z","modified":"2026-08-16T09:00:00Z"}
+{"id":"t-barre","type":"task","title":"Learn the F barre chord properly","due":"2026-09-20","project":"pr-guitar","status":"open","created":"2026-07-01T09:00:00Z","modified":"2026-07-01T09:00:00Z"}
+{"id":"t-practice","type":"task","title":"20 minutes of practice most days","scheduled":"2026-08-31","recurrence":"daily","project":"pr-guitar","status":"open","created":"2026-07-06T09:00:00Z","modified":"2026-07-06T09:00:00Z"}
+{"id":"t-restring","type":"task","title":"Restring it, the low E is dead","due":"2026-08-29","project":"pr-guitar","status":"open","created":"2026-08-24T09:00:00Z","modified":"2026-08-24T09:00:00Z"}
+{"id":"t-song","type":"task","title":"Play one whole song start to finish","due":"2026-11-01","project":"pr-guitar","status":"open","created":"2026-07-01T09:00:00Z","modified":"2026-07-01T09:00:00Z"}
+{"id":"n-finger","type":"note","title":"Fingerpicking is far more fun than strumming \u2014 lean into that","project":"pr-guitar","created":"2026-08-09T09:00:00Z","modified":"2026-08-09T09:00:00Z"}
+{"id":"t-dentist","type":"task","title":"Book the dentist","due":"2026-09-02","status":"open","created":"2026-08-21T09:00:00Z","modified":"2026-08-21T09:00:00Z"}
+{"id":"t-passport","type":"task","title":"Renew the passport \u2014 check how long it actually takes","due":"2026-10-15","status":"open","created":"2026-08-15T09:00:00Z","modified":"2026-08-15T09:00:00Z"}
+{"id":"t-parcel","type":"task","title":"Return the parcel to the depot","due":"2026-08-27","status":"open","created":"2026-08-24T09:00:00Z","modified":"2026-08-24T09:00:00Z"}
+{"id":"t-wof","type":"task","title":"Get a WOF before the rego runs out","due":"2026-09-19","status":"open","created":"2026-08-19T09:00:00Z","modified":"2026-08-19T09:00:00Z"}
+{"id":"t-bond","type":"task","title":"Chase the bond refund from the old flat","due":"2026-09-01","status":"open","created":"2026-07-28T09:00:00Z","modified":"2026-07-28T09:00:00Z"}
+{"id":"t-kettle","type":"task","title":"Descale the kettle","status":"done","resolved":"2026-08-18T19:00:00Z","created":"2026-08-16T09:00:00Z","modified":"2026-08-16T09:00:00Z"}
+{"id":"t-bikelock","type":"task","title":"Buy a new bike lock","status":"done","resolved":"2026-08-25T17:00:00Z","created":"2026-08-23T09:00:00Z","modified":"2026-08-23T09:00:00Z"}
+{"id":"t-ird","type":"task","title":"Sort out the IRD tax return","status":"open","created":"2026-07-12T09:00:00Z","modified":"2026-07-12T09:00:00Z"}
+{"id":"t-present","type":"task","title":"Buy Mum a present","due":"2026-09-10","status":"open","created":"2026-08-02T09:00:00Z","modified":"2026-08-02T09:00:00Z"}
+{"id":"t-flights","type":"task","title":"Book the Nelson flights","due":"2026-09-15","status":"open","created":"2026-08-25T09:00:00Z","modified":"2026-08-25T09:00:00Z"}
+{"id":"t-rent","type":"task","title":"Flat rent split \u2014 Jo still owes for July","due":"2026-08-28","status":"open","created":"2026-08-22T09:00:00Z","modified":"2026-08-22T09:00:00Z"}
+{"id":"t-flu","type":"task","title":"Book a flu jab","due":"2026-09-08","status":"open","created":"2026-08-18T09:00:00Z","modified":"2026-08-18T09:00:00Z"}
+{"id":"n-carins","type":"note","title":"Car insurance renews in October \u2014 shop around this time","created":"2026-08-13T09:00:00Z","modified":"2026-08-13T09:00:00Z"}
+{"id":"n-pourover","type":"note","title":"Try that pour-over ratio again, 1:16 came out too weak","created":"2026-07-05T09:00:00Z","modified":"2026-07-05T09:00:00Z"}
+{"id":"n-podcast","type":"note","title":"Podcast rec from Jo \u2014 the one about supply chains","created":"2026-07-20T09:00:00Z","modified":"2026-07-20T09:00:00Z"}
+{"id":"n-desk","type":"note","title":"Maybe a standing desk?","created":"2026-08-24T09:00:00Z","modified":"2026-08-24T09:00:00Z"}
+{"id":"n-bakery","type":"note","title":"The bakery on Cuba St does a very good cardamom bun","created":"2026-08-25T09:00:00Z","modified":"2026-08-25T09:00:00Z"}

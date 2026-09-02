@@ -38,5 +38,19 @@ hand-placed positions and has no dependency states, events, people, locations or
 automatic layout. Treat it as a rendering and interaction sandbox, not as an
 implementation of SPEC.md.
 
-It opens on a seeded example vault in `fixtures/example-vault/`: a young professional's
-work projects, hobbies, chores and things coming up.
+### The example vault
+
+`fixtures/example-vault/` holds a worked example in the current object model — a young
+professional's work projects, hobbies, chores and things coming up. 70 objects across all
+six types (34 tasks, 12 notes, 8 events, 6 people, 5 locations, 5 projects) and 45 links,
+16 of them dependencies.
+
+It exists to exercise the parts of the spec that only bite with real data: events on both
+sides of a dependency (*draft the comms* → **cutover window** → *verify the invoices*),
+people linked into more than one cluster, undated tasks inside dated chains, and projects
+that nest.
+
+Open `?lab` to see the layout engine run over it.
+
+`fixtures/legacy-vault/` is the pre-v1.1 vault, kept only so the older prototype
+still runs.
