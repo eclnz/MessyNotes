@@ -12,6 +12,7 @@ import { draw } from "./render";
 export function CanvasView({ scene }: { scene: Scene }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const [camera, setCamera] = useState<Camera>({ x: 400, y: 0, zoom: 0.75 });
+  const [needsFit, setNeedsFit] = useState(0);
   const pan = useRef<{ x: number; y: number; cx: number; cy: number; moved: boolean } | null>(null);
 
   const app = useApp();
@@ -49,13 +50,20 @@ export function CanvasView({ scene }: { scene: Scene }) {
 
   useEffect(redraw, [redraw]);
   useEffect(() => {
-    const onResize = () => redraw();
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
+    const canvas = ref.current;
+    if (!canvas) return;
+    // The canvas shares its row with panels that mount after it, so its width is not
+    // final on the first frame. Watching the element is what keeps the fit honest.
+    const observer = new ResizeObserver(() => {
+      redraw();
+      setNeedsFit((n) => n + 1);
+    });
+    observer.observe(canvas);
+    return () => observer.disconnect();
   }, [redraw]);
 
   // SPEC 4.2, 6 — changing view or filters refits, so navigation is filtering.
-  const fitKey = `${app.viewId}|${app.query}|${scene.nodes.length}`;
+  const fitKey = `${app.viewId}|${app.query}|${scene.nodes.length}|${needsFit}`;
   useEffect(() => {
     const canvas = ref.current;
     if (!canvas) return;

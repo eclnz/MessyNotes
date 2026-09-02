@@ -1,7 +1,7 @@
 import { it } from "vitest";
-import { type LayoutEdge, type LayoutNode, findClusters, solve } from "../src/core/layout";
+import { type LayoutEdge, type LayoutNode, solve } from "../src/core/layout";
 
-// `npm run bench` — the numbers SPEC 21 leaves to calibration.
+// `npm run bench` — how the arrangement scales, and how tightly it packs.
 
 const CARD = { width: 228, height: 64 };
 
@@ -19,7 +19,7 @@ function graph(chains: number, len: number) {
   return { nodes, edges };
 }
 
-function countOverlaps(nodes: LayoutNode[], r: ReturnType<typeof solve>): number {
+function overlaps(nodes: LayoutNode[], r: ReturnType<typeof solve>): number {
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const list = [...r.placements.values()];
   let bad = 0;
@@ -42,7 +42,7 @@ function countOverlaps(nodes: LayoutNode[], r: ReturnType<typeof solve>): number
 }
 
 it("bench", () => {
-  const header = "  nodes  chains  iters  settled   ms    overlaps  flow ok  band spread";
+  const header = "  nodes  chains    ms    overlaps  flow ok   density";
   const rows = [header, `  ${"-".repeat(header.length - 2)}`];
 
   for (const [chains, len] of [
@@ -73,15 +73,13 @@ it("bench", () => {
       if (a && b && b.x < a.x) flowOk++;
     }
 
-    let spread = 0;
-    const chainsFound = findClusters(nodes, edges).filter((c) => c.members.length > 1);
-    for (const c of chainsFound) {
-      const ys = c.members.map((m) => r.placements.get(m)?.y ?? 0);
-      spread += Math.max(...ys) - Math.min(...ys);
-    }
+    const xs = [...r.placements.values()].map((p) => p.x);
+    const ys = [...r.placements.values()].map((p) => p.y);
+    const area = (Math.max(...xs) - Math.min(...xs)) * (Math.max(...ys) - Math.min(...ys));
+    const ink = nodes.reduce((s, n) => s + n.width * n.height, 0);
 
     rows.push(
-      `  ${String(nodes.length).padStart(5)}  ${String(chains).padStart(6)}  ${String(r.stats.iterations).padStart(5)}  ${String(r.stats.settled).padStart(7)}  ${(times[2] ?? 0).toFixed(1).padStart(5)}  ${String(countOverlaps(nodes, r)).padStart(8)}  ${`${flowOk}/${flowTotal}`.padStart(7)}  ${(spread / chainsFound.length).toFixed(1).padStart(11)}`,
+      `  ${String(nodes.length).padStart(5)}  ${String(chains).padStart(6)}  ${(times[2] ?? 0).toFixed(1).padStart(5)}  ${String(overlaps(nodes, r)).padStart(8)}  ${`${flowOk}/${flowTotal}`.padStart(7)}  ${`${((ink / area) * 100).toFixed(0)}%`.padStart(8)}`,
     );
   }
   console.log(`\n${rows.join("\n")}\n`);

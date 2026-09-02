@@ -37,11 +37,11 @@ Changes persist locally; **reset** restores the example vault.
 |---|---|
 | §2 Object model | Six types, links stored separately from objects |
 | §4.5 Dependency state | waiting / clear, computed from the graph, never stored |
-| §5.1 Placement | Force-directed, no time axis; a prerequisite sits left of what depends on it |
+| §5.1 Placement | Constructed, not settled: chains left-to-right, satellites attached, projects packed as blocks |
 | §5.2 Clustering | Dependency chains only; a shared person never merges two |
 | §5.3 Mirrors | People, locations and reference notes appear once per cluster |
 | §5.5 Projects | Visible regions, nested, measured around their members |
-| §5.6 Force model | X pinned by date, only Y solved; four acceptance criteria, tested |
+| §5.6 Guarantees | No overlaps by construction, flow held, deterministic; all tested |
 | §6 Focus | Click to focus, expand outward a hop at a time; filters win over focus |
 | §7 Views | The seven, each with its own layout mode and arrow policy |
 | §8 Archive | Auto-archive after the global delay; an archived prerequisite counts as met |

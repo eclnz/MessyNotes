@@ -1,6 +1,9 @@
 // SPEC 5 — the layout engine. Pure: no I/O, no clock, no DOM.
-// Placement is force-directed. There is no time axis: dates are what a card says, not
-// where it sits.
+//
+// Placement is deterministic, not force-directed. A force layout settles wherever its
+// forces balance, which is not the same as being readable: regions interpenetrate, loose
+// items scatter, and dead space pushes the zoom out until nothing can be read. Tidiness
+// is not an equilibrium, so it is constructed instead.
 
 export type NodeKind = "task" | "note" | "person" | "location" | "event";
 
@@ -15,54 +18,39 @@ export interface LayoutNode {
 export interface LayoutEdge {
   /** For a dependency this is the dependent: `from` depends on `to`. */
   from: string;
-  /** For a dependency this is the prerequisite, and so is drawn to the left. */
+  /** For a dependency this is the prerequisite, and so is placed to the left. */
   to: string;
   rel: "dependency" | "connection";
 }
 
 export interface LayoutOptions {
-  /** Horizontal step between one link in a dependency chain and the next. */
-  chainStep: number;
-  /** Minimum clear space between two nodes at rest. */
-  gap: number;
-
-  // --- forces ---------------------------------------------------------------
-  kDep: number;
-  kConn: number;
-  /** Holds a chain's left-to-right reading order without a time axis to do it. */
-  kFlow: number;
-  kCluster: number;
-  kProject: number;
-  kHome: number;
-  repel: number;
-  repelRadius: number;
-  damping: number;
-  dt: number;
-  /** Hard cap on how far a node may move in one step. */
-  maxStep: number;
-  /** Per-iteration cooling. Below 1 it guarantees the solve terminates. */
-  cooling: number;
-  maxIterations: number;
-  epsilon: number;
+  /** Space between one step of a chain and the next. */
+  columnGap: number;
+  /** Space between rows within a chain. */
+  rowGap: number;
+  /** Space between one chain and the next inside a project. */
+  chainGap: number;
+  /** Space between project blocks. */
+  blockGap: number;
+  /** Padding inside a project region, around its members. */
+  regionPad: number;
+  /** How wide a row of blocks may grow before wrapping. */
+  canvasWidth: number;
+  /** How wide one project's chains may grow before wrapping onto a new row. */
+  groupWidth: number;
+  /** Vertical offset of a satellite pill below the card it belongs to. */
+  satelliteGap: number;
 }
 
 export const DEFAULTS: LayoutOptions = {
-  chainStep: 268,
-  gap: 26,
-  kDep: 0.16,
-  kConn: 0.048, // ≈ 0.3 · kDep — dependencies shape the layout, connections only nudge
-  kFlow: 0.2,
-  kCluster: 0.12,
-  kProject: 0.08,
-  kHome: 0.05,
-  repel: 620,
-  repelRadius: 320,
-  damping: 0.74,
-  dt: 0.5,
-  maxStep: 26,
-  cooling: 0.985,
-  maxIterations: 500,
-  epsilon: 0.05,
+  columnGap: 44,
+  rowGap: 18,
+  chainGap: 40,
+  blockGap: 76,
+  regionPad: 22,
+  canvasWidth: 2600,
+  groupWidth: 1180,
+  satelliteGap: 8,
 };
 
 export interface Cluster {
@@ -84,6 +72,7 @@ export interface LayoutResult {
   placements: Map<string, Placement>;
   clusters: Cluster[];
   stats: {
+    /** Kept for the harness; a deterministic arrangement does not iterate. */
     iterations: number;
     settled: boolean;
     residual: number;

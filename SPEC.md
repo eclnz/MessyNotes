@@ -1,6 +1,6 @@
 # messynotes — Canvas Interaction Model Spec
 
-**Version:** 2.0 draft · **Target:** Desktop (mouse + keyboard); touch deferred
+**Version:** 2.1 draft · **Target:** Desktop (mouse + keyboard); touch deferred
 **Scope:** How objects are created, linked, arranged, focused, filtered and retired on the canvas. Visual styling, data model and sync are out of scope.
 **Scale target:** 100+ nodes — many small dependency chains, dozens of people and places.
 **Product shape (v1):** single-user, local-first, in-app notifications only, read-only calendar import.
@@ -123,28 +123,36 @@ Dragging never sets position — the canvas is auto-laid-out. A drag is a **gest
 
 ### 5.1 Placement
 
-**There is no time axis.** Placement is force-directed in both axes, and a date is
-something a card *says*, not somewhere it *sits*. The axis was carrying two jobs at once —
-showing when a thing is due, and giving the canvas its reading order — and it did the
-second one badly: a project spanning three months became a region thousands of pixels
-wide and mostly empty, and one item far out stretched the whole canvas flat.
+**There is no time axis, and the arrangement is constructed rather than settled.**
 
-Reading order is now carried by the dependencies themselves:
+The axis was carrying two jobs and doing the second badly: it showed when a thing was
+due, and it gave the canvas its reading order. A project spanning three months became a
+region thousands of pixels wide and mostly empty. Replacing it with a force-directed
+layout fixed the width and lost the clarity — a force layout settles wherever its forces
+balance, which is not the same as being readable. Regions interpenetrated, loose items
+scattered, and the dead space pushed the zoom out until nothing could be read.
 
-- **A prerequisite sits one step to the left of whatever depends on it.** A directional
-  force holds it, so a chain still reads left to right — but the spacing means "one link
-  along", not "three weeks later".
-- **Vertically, both ends of a link pull together**, so a chain reads as a band.
-- **Chains repel and are seeded onto shelves**, so clusters occupy distinct patches.
-- **Undated and dated items sit together.** There is no "No date" column and nothing is
-  exiled for lacking a date.
+**Tidiness is not an equilibrium**, so it is built in four deterministic steps:
 
-What the axis used to provide, the card now says for itself: a date pill, an overdue
-colour, a due-date warning on an arrow (§4.5). Those all compare dates and never
-positions, so they survive the change untouched.
+1. **A chain becomes a row of layers**, left to right by depth: a prerequisite is one
+   column left of whatever depends on it. Two barycentre passes order each layer so
+   arrows cross as little as possible.
+2. **A person, place or reference note attaches under the card it belongs to.** It is not
+   a peer of the work — it is something the work involves — so it hangs beneath its host
+   rather than floating loose and dragging a line across the canvas.
+3. **Chains stack into their project's block**, wrapping into rows rather than forming
+   one tall ribbon. A project of twenty one-card chores would otherwise be two thousand
+   pixels of column that forces the whole canvas past readability.
+4. **Blocks pack into rows.** Every block is measured before it is placed, so nothing can
+   overlap anything else — there is no collision pass because there are no collisions.
 
-**Upcoming (§7) is where time still organises things** — grouped Overdue / Today / This
-week / Later — because a list is a better instrument for "when" than a plane ever was.
+Because every step is deterministic, the same graph always draws the same way. A
+rearrangement is something the user caused, never something the layout drifted into.
+
+**Where "when" still lives:** on the card — a date pill and its colour (§16), overdue
+state (§19.5), the warning arrow when a prerequisite is dated after its dependent (§4.5)
+— and in Upcoming (§7), grouped Overdue / Today / This week / Later. A list is a better
+instrument for "when" than a plane ever was.
 
 ### 5.2 Clustering (large graphs)
 - **Clusters are defined by dependency chains only.** A connected set of dependency arrows — between Tasks, Events or both — is one cluster. An event that links two otherwise separate chains merges them, which is intended: it is a real dependency. Shared People/Places never merge clusters — they render as mirrors (§5.3). Projects group clusters spatially without merging them.
@@ -180,39 +188,26 @@ week / Later — because a list is a better instrument for "when" than a plane e
 - **A region is measured, not solved**: it is the bounding box of its members plus padding, so it is exactly as large as the work inside it. Containment is structural — a project's chains are seeded onto neighbouring shelves — rather than a force pulling members toward a centroid, which only compresses chains into each other.
 - **Archiving a region with an incomplete member that something outside depends on** is allowed — nothing is ever prevented (§1.4) — but confirms first and names the consequence: "3 tasks outside this project are waiting on 2 members. Archiving marks them clear." (An archived prerequisite counts as satisfied, §8.3.)
 
-### 5.6 The force model
+### 5.6 What the arrangement guarantees
 
-Spring constants are a tuning problem; the model they tune is not.
+There are no spring constants to tune, because there are no springs. What there is
+instead is a set of properties the construction gives by definition:
 
-- **Dependency springs** pull both ends onto the same line vertically, and hold the
-  one-step-to-the-left offset horizontally. **Connection springs** do the same, at about
-  a third of the strength, so chains dominate the shape and people do not drag them around.
-- **Repulsion** runs through a uniform grid and is normalised by the space each pair
-  actually needs, so a wide card and a small pill repel by the right amount rather than
-  the same amount.
-- **A cluster anchor** holds each chain near the patch it was seeded into. Pairwise
-  repulsion between clusters is quadratic and does not decay with distance, so it never
-  stops nudging; an anchor is linear and says the same thing.
-- **Every node has a rest position** — a weak spring back to where it was seeded. A node
-  in no chain has nothing else acting on it but repulsion, which pushes without ever
-  pulling back, and a crowded area otherwise drifts apart indefinitely.
-- **Cooling.** Each step is capped and the cap decays, so termination is a property of
-  the loop rather than a hope. A 2-D solve has far more ways to trade one overlap for
-  another than a one-dimensional one did, and without cooling it trades them forever.
-- **A collision pass** runs after the forces settle; cards never overlap at rest.
+1. **No overlaps, ever** — not resolved afterwards, but impossible, since every block is
+   measured before it is placed.
+2. **Every prerequisite sits left of what depends on it.**
+3. **A chain reads as a band**, and a project reads as a block.
+4. **A single change moves nothing outside its own cluster.**
+5. **The same graph always draws the same way.**
 
-Seeding matters more than any constant. Each chain is laid out left to right by depth and
-packed onto shelves in cluster order, and **a node in no chain is parked beside whatever
-it connects to** — without that, its own shelf slot can be a long way from its neighbours
-and the connection spring drags the chain head across the canvas to meet it. Fixing that
-one thing took a 225-node solve from 192 ms and never converging to 57 ms and 113
-iterations.
+Measured across 28 to 900 nodes: no overlaps at any size, flow held on every dependency,
+8 ms at 225 nodes and 80 ms at 900, and roughly 40 % of the canvas area is content rather
+than dead space. The force-directed version managed 57 ms at 225 nodes and no comparable
+guarantee about any of the rest.
 
-Acceptance criteria, so "feels right" has a definition:
-1. Settles in under ~120 ms for 200 visible nodes.
-2. No overlaps at rest, at any zoom.
-3. Every prerequisite sits left of what depends on it, and a chain reads as a band.
-4. **A single change moves nothing outside its own cluster by more than 2 px.**
+The one thing a constructed layout gives up is organic adjacency — two things that merely
+feel related will not drift together. That is a fair trade for a canvas whose whole
+promise is that it is visual and clear.
 
 ---
 
@@ -562,26 +557,28 @@ Events participate in dependencies in **both directions**:
 
 *Resolved in the v1.0–1.1 passes: events as dependency targets, cluster definition, archive-delay scope, overdue placement, project completion, recurrence projection, waiting/clear vocabulary, connections vs projects, archived prerequisites, undo scope, time zones, and view configurability.*
 
-*Resolved in the v2.0 pass: the time axis is gone (§5.1). Placement is force-directed, reading order is carried by the dependencies themselves, and a date is what a card says rather than where it sits. This retires the questions the axis created — the Overdue column's interaction with the warning arrow, where an undated chain member belongs, granularity, and how a region behaves without a shared axis — and makes Upcoming the one place where time organises anything.*
+*Resolved in the v2.1 pass: the arrangement is constructed rather than settled (§5.1). A force layout was tried first and produced an unreadable canvas — interpenetrating regions, scattered loose items, dead space that forced the zoom out — so placement is now built in deterministic steps that make overlap impossible instead of resolving it afterwards.*
+
+*Resolved in the v2.0 pass: the time axis is gone (§5.1). Reading order is carried by the dependencies themselves, and a date is what a card says rather than where it sits. This retires the questions the axis created — the Overdue column's interaction with the warning arrow, where an undated chain member belongs, granularity, and how a region behaves without a shared axis — and makes Upcoming the one place where time organises anything.*
 
 *Resolved in the v1.2 pass: the force model and its acceptance criteria (§5.6); layout freezing during a drag (§4.3); the scheduling warning being computed from dates rather than screen position (§4.5, §5.1); clusters that span projects rendering split (§5.2); density expressed as viewport coverage (§5.2); project regions in Spring-only mode and the two-row header cap (§5.5); archiving a project with externally-depended-on members (§5.5, §8); preview targets withdrawing on cancel (§4.1); undo with a missing view or focus target (§12); occurrence de-materialisation (§19.4); dependencies on a recurring series, and occurrences not waiting on each other by default (§19.6.1); event render shapes (§20.2); "didn't happen" never applying to a series (§20.3); and no bulk reschedule for a cancelled event's dependents (§20.4).*
 
-### Calibration — measured against the force model
+### Calibration
 
-| Nodes | Iterations | Settle | Overlaps | Flow held |
+Little is left to calibrate: the arrangement has spacing parameters rather than force
+constants, and they are read directly off the result.
+
+| Nodes | Time | Overlaps | Flow held | Content density |
 |---|---|---|---|---|
-| 28 | 159 | 9.6 ms | 0 | 20/20 |
-| 96 | 208 | 37.4 ms | 0 | 72/72 |
-| 225 | 113 | 57.4 ms | 0 | 175/175 |
-| 450 | 144 | 143.5 ms | 0 | 350/350 |
-| 900 | 196 | 391.7 ms | 0 | 700/700 |
-
-"Flow held" is criterion 3: every prerequisite left of what depends on it. At 200 nodes there is roughly twice the headroom the 120 ms budget asks for.
+| 28 | 0.8 ms | 0 | 20/20 | 36 % |
+| 225 | 13.5 ms | 0 | 175/175 | 41 % |
+| 900 | 79.7 ms | 0 | 700/700 | 43 % |
 
 Still open:
 
-- **`k_dep`, `k_conn`, `k_flow` and the cooling rate** have been tuned against chains of similar length. A vault of very long chains beside very short ones may want different numbers.
-- **The coverage threshold** for collapse. 45 % is still untested.
+- **How wide a project block should grow before wrapping**, and whether that should
+  depend on the viewport rather than being fixed.
+- **The coverage threshold** for collapsing a cluster into a summary card (§5.2).
 
 ### Genuinely still open
 
