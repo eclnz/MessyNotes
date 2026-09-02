@@ -1,6 +1,6 @@
 # messynotes — Canvas Interaction Model Spec
 
-**Version:** 1.2 draft · **Target:** Desktop (mouse + keyboard); touch deferred
+**Version:** 1.3 draft · **Target:** Desktop (mouse + keyboard); touch deferred
 **Scope:** How objects are created, linked, arranged, focused, filtered and retired on the canvas. Visual styling, data model and sync are out of scope.
 **Scale target:** 100+ nodes — many small dependency chains, dozens of people and places.
 **Product shape (v1):** single-user, local-first, in-app notifications only, read-only calendar import.
@@ -9,11 +9,12 @@
 
 ## 1. Principles
 
-1. **Automatic layout.** The user never positions objects. Placement is computed from time, links, focus and view. (Manual override is parked.)
-2. **Focus-driven density.** Showing everything at once is a failure state. The canvas shows a relevant neighbourhood and lets the user expand outward deliberately.
-3. **Link from the object, not just the sidebar.** Linking is a first-class canvas action.
-4. **Nothing is ever prevented.** Dependencies inform. A task with unmet prerequisites is **waiting** — dimmed and labelled — but always completable, always editable. The words "blocked" and "locked" do not describe any behaviour in this product.
-5. **Good defaults, configurable views.** Every view ships with rule-based defaults; users tune them in a Views settings tab.
+1. **Automatic layout.** The user never positions objects. Placement is computed from links, focus and view. (Manual override is parked.)
+2. **Dates are worn, not occupied.** A date is something a card *says* and a state it *wears* — a pill, a colour, a count — never somewhere it *sits*. The canvas is a graph of what depends on what and who's involved; time is read off the cards and grouped in views, not encoded in geometry.
+3. **Focus-driven density.** Showing everything at once is a failure state. The canvas shows a relevant neighbourhood and lets the user expand outward deliberately.
+4. **Link from the object, not just the sidebar.** Linking is a first-class canvas action.
+5. **Nothing is ever prevented.** Dependencies inform. A task with unmet prerequisites is **waiting** — dimmed and labelled — but always completable, always editable. The words "blocked" and "locked" do not describe any behaviour in this product.
+6. **Good defaults, configurable views.** Every view ships with rule-based defaults; users tune them in a Views settings tab.
 
 ---
 
@@ -38,16 +39,23 @@
 ## 3. Creating, editing, deleting
 
 ### 3.1 From the canvas
-- **Double-click empty canvas** → new blank card in Editing state at the click point (initial hint only; layout takes over). On commit it moves to wherever its dates put it — the **"No date"** column if you didn't give it one. The click point buys you somewhere to type, nothing more.
+- **Double-click empty canvas** → new blank card in Editing state at the click point (initial hint only; layout takes over). On commit it settles wherever layout puts it — near whatever you link it to, or on its own if you link it to nothing. The click point buys you somewhere to type, nothing more.
 - **Right-click empty canvas** → *New task · New event · New note · New person · New location · New project*.
 - **Right-click a card → "Add dependent task"** → new Task pre-linked as a dependent.
 
 ### 3.2 The Inbox
 - Collapsible **Inbox** panel (left edge) for quick capture. `Enter` = Task, `Shift+Enter` = Note. **Events are never inboxed** — they are created directly on the canvas, since an event's date is a fact rather than a decision. Newly captured items start unlinked and unprojected, and stay hidden from the canvas until placed; an item moved *in* from the canvas keeps its links (below).
-- **Out:** drag an item onto a card body → connection; onto a Task edge → dependency; onto a project region → membership; onto empty canvas → placed unlinked (appears in the "No date" column if undated).
+- **Out:** drag an item onto a card body → connection; onto a Task edge → dependency; onto a project region → membership; onto empty canvas → placed unlinked, and it settles on its own until something links to it.
 - **In (two-way):** drag a canvas card onto the Inbox panel to **un-place** it. This removes project membership and hides it from the canvas; **links are kept** and shown as a small count on the Inbox row. Dependents of an inboxed task remain "waiting" on it. Confirm if the card has dependencies ("Move to Inbox? 2 tasks depend on it").
 - Inbox items with links show a ↗ icon; hovering lists what they're linked to. **Dates are kept** while inboxed, so an inboxed task can still be overdue: the Inbox row shows the same red date pill as a card, and the panel header shows a count of overdue inbox items even when collapsed.
 - **Sort is user-configurable** (panel header): newest first (default), oldest first, due date, or manual drag order. The choice persists.
+
+### 3.2b What a card shows
+- **Collapsed (default):** checkbox (Tasks only), title, up to two lines of notes, and a chevron opening the sidebar. Nothing else competes.
+- **Expanded:** the same card grown in place to show its full notes and a meta footer — location, due pill, recurrence, people. Expansion is a per-card toggle, it re-settles the neighbours (§5.4 animates it), and it is remembered per view.
+- **Editing:** the card gains a focus ring and its fields become live (§3.3).
+- **Completed:** checkbox filled, everything muted, title struck.
+- A **subtask count** ("3/5") sits in the meta row; the checklist itself lives in the sidebar (§10).
 
 ### 3.3 Editing
 - Click title/body on a focused card → inline Editing. `Enter` commits, `Esc` cancels, `Tab` next field.
@@ -70,7 +78,7 @@
 ## 4. Linking
 
 ### 4.1 Link mode (primary)
-1. Select one card **or multi-select several** (`Shift+click`, or drag-lasso on empty canvas). Selection is cleared when the view changes — carrying it across views isn't worth the complexity it creates. The action row shows: **Link · Depends on · Edit · Complete · More**.
+1. Select one card **or multi-select several** (`Shift+click`, or drag-lasso on empty canvas). Selection is cleared when the view changes — carrying it across views isn't worth the complexity it creates. The action row shows: **+ Dependency · + Follow-up · Link · Complete · ⋯**. The first two *create* a linked object by typing (§4.4); **Link** links things that already exist; **⋯** holds Edit, Depends on, Skip, Archive and Delete.
 2. Click **Link**. Source card(s) get a pulsing outline; cursor becomes a crosshair; valid targets brighten, invalid dim. A floating **Link bar** appears at the bottom: *"Linking 2 tasks · 0 selected · [Done] [Cancel]"*.
 3. Click targets to **select** them — each gets a numbered badge and a dashed preview line. Clicking again deselects. **Nothing is committed yet.**
 4. The user may **pan, zoom and scroll freely** while in Link mode; it persists until explicitly ended. Typing opens a search popover to add off-canvas targets (pulled into view as **previews** until committed).
@@ -91,8 +99,8 @@ Dragging never sets position — the canvas is auto-laid-out. A drag is a **gest
 
 | Drag source | Drop target | Result |
 |---|---|---|
-| Task, Event or Inbox item | **Top edge of a Task or Event** | Dragged object becomes a **prerequisite** of the target |
-| Task, Event or Inbox item | **Bottom edge of a Task or Event** | Dragged object becomes a **dependent** of the target |
+| Task, Event or Inbox item | **Bottom edge of a Task or Event** | Dragged object becomes a **prerequisite** of the target — prerequisites sit below (§5.1) |
+| Task, Event or Inbox item | **Top edge of a Task or Event** | Dragged object becomes a **dependent** of the target |
 | Any object or Inbox item | **Body of any card** | **Connection** |
 | Card or Inbox item | **Project region** | **Membership** (moves out of previous project) |
 | Card | **Empty canvas** | Removes project membership if it had one; otherwise snaps back |
@@ -101,18 +109,24 @@ Dragging never sets position — the canvas is auto-laid-out. A drag is a **gest
 
 **Feedback while dragging**
 - Drag starts after 4 px of movement; the card lifts (shadow + slight scale) and its links follow as dashed lines.
-- **The drop is resolved on release, not on hover.** Targets arm instantly as the pointer passes over them — highlight only, nothing commits — so the user can sweep across a crowded time grid freely and simply release over the one they want. Whatever is armed at the moment of release is what happens; no hold delay and no extra confirm step. Every drop still gets a 10 s *Undo* toast.
-- Armed feedback: Task edges show a 12 px band (top = "before", bottom = "after") with a label; card bodies glow; regions get a tinted fill and their title bar reads "Add to *Warehouse run*".
+- **The drop is resolved on release, not on hover.** Targets arm instantly as the pointer passes over them — highlight only, nothing commits — so the user can sweep across a crowded cluster freely and simply release over the one they want. Whatever is armed at the moment of release is what happens; no hold delay and no extra confirm step. Every drop still gets a 10 s *Undo* toast.
+- Armed feedback: Task edges show a 12 px band (bottom = "before", top = "after") with a label; card bodies glow; regions get a tinted fill and their title bar reads "Add to *Warehouse run*".
 - Invalid drops (cycle, self, exceeding depth, dropping a Note on an edge — Notes have no dependencies) make the target **shake and show a tooltip** ("Would create a cycle: A → B → A"). The card snaps back.
+- **Dragging off a card's handle creates as well as links.** Pulling from the handle into empty canvas makes a new Task already attached — a prerequisite pulling downward, a dependent pulling upward — dropped straight into Editing. Holding `Shift` while dragging from the handle links to an existing card instead of making one.
 - `Esc` mid-drag cancels. Multi-select drag applies the same rule to every dragged card; the tooltip reports the count ("3 tasks → prerequisites of *Call Leighton*").
 - Dropping a Task onto a Task inside another project creates the dependency but **does not** change membership.
 
-### 4.4 Removing links
+### 4.4 Typing a link
+- Any card's action row offers **+ Dependency** and **+ Follow-up**, which drop a **"type a dependency…"** field on the canvas beside the card.
+- Typing searches existing objects; `Enter` on a match links it, `Enter` on new text creates that object already linked. One field, both jobs, no mode to leave.
+- This is the fastest path for the common case — one link, name already in your head — and it is the only linking method that works without the target being on screen. Link mode (§4.1) remains for many-at-once; drag (§4.3) for what's already in front of you.
+
+### 4.5 Removing links
 - Hover a line/arrow → thickens, shows ✕ at midpoint. Click to remove (undoable).
 - Or remove the chip in the sidebar.
 - Multi-select cards → right-click → *Unlink selected from each other*.
 
-### 4.5 Dependency state
+### 4.6 Dependency state
 - Task with incomplete prerequisites: **dimmed (~60%)** + "waiting on N" label. If any prerequisite is in the Inbox, the label reads "waiting on 2 (1 in Inbox)"; clicking it offers *Place on canvas* to pull that item out of the Inbox into the current view. Still completable; completing shows an *Undo* toast.
 - Arrow from a prerequisite due **after** its dependent is drawn in a **warning colour** (scheduling conflict). Hover explains.
 
@@ -121,22 +135,20 @@ Dragging never sets position — the canvas is auto-laid-out. A drag is a **gest
 ## 5. Layout
 
 ### 5.1 Layout modes (per view, switchable in the canvas toolbar)
-| Mode | X axis | Y axis | Use |
-|---|---|---|---|
-| **Time + Spring** (default) | Due/scheduled date, left → right | Spring layout by links | Everyday; shows *when* and *what it's connected to* |
-| **Spring only** | Force-directed | Force-directed | Exploring relationships; People/Places views |
-| **Time grid** | Date columns | One row per chain, sorted by earliest due | Dense planning; no springs |
+| Mode | Placement | Use |
+|---|---|---|
+| **Chains + Spring** (default) | Dependency chains resolve along one axis; everything else force-directed around them | Everyday; shows *what depends on what* and *who's involved* |
+| **Spring only** | Pure force-directed, chains unconstrained | Exploring relationships; People/Places views |
 
-- **Time position** is resolved by §19.2: the Overdue column for late work with no plan, otherwise the scheduled date once a deadline has passed, otherwise the due date, otherwise the scheduled date, otherwise "No date".
-- **Events** sit at their own start (§20.5). The scheduled/due rules do not apply to them and they never enter the Overdue column.
-- **Time of day** affects position only at the deepest zoom (hour granularity); at day/week/month granularity, tasks sit in the day column and the time shows on the card.
-- **Undated tasks** occupy a **"No date"** column at the far right (setting: far left as "backlog").
-- Time axis granularity adapts to zoom: days → weeks → months. Column headers stick to the top edge.
-- Dependency arrows flow with time; backwards arrows are the warning colour (§4.5).
+- **There is no time axis.** Nothing about a card's position encodes its date. Where a card sits says what it is connected to and nothing else; when it is due is on the card (§19.2) and grouped in the views that care (§7).
+- **A chain reads along one direction:** a prerequisite sits **below** its dependents and the arrow points **up** into them, so a chain builds from its first task upward. Satellites — people, locations, notes — attach to the side.
+- **Undated objects are not special.** They sit in the graph like anything else; without a time axis there is nothing for them to be missing.
+- Springs settle the rest: linked things pull together, unlinked things push apart, and a collision pass (§5.2) keeps cards from overlapping.
+- Arrows carry the scheduling signal instead of the layout: an arrow from a prerequisite dated **after** its dependent is drawn in the warning colour (§4.6, §19.6).
 
 ### 5.2 Clustering (large graphs)
 - **Clusters are defined by dependency chains only.** A connected set of dependency arrows — between Tasks, Events or both — is one cluster. An event that links two otherwise separate chains merges them, which is intended: it is a real dependency. Shared People/Places never merge clusters — they render as mirrors (§5.3). Projects group clusters spatially without merging them.
-- Collapse triggers on **viewport density** — nodes per unit of visible screen area — not raw node count, so zooming out collapses and zooming in expands naturally. Default threshold ≈ 1 node per 12 000 px² of viewport, tunable per view. Clusters **collapse into summary cards** ("Warehouse run · 4 tasks · 2 people · next due Tue"). Click to expand in place; `Shift+click` to expand all. Focus (§6) always expands the focused cluster.
+- Collapse triggers on **viewport density** — nodes per unit of visible screen area — not raw node count, so zooming out collapses and zooming in expands naturally. Default threshold ≈ 1 node per 12 000 px² of viewport, tunable per view. Clusters **collapse into summary cards** ("Warehouse run · 4 tasks · 2 people · next due Tue" — the date is summary text, not a position). Click to expand in place; `Shift+click` to expand all. Focus (§6) always expands the focused cluster.
 - **Emphasis and collapse are separate mechanisms.** §7.1 decides what is emphasised and what is backdrop; density decides what collapses. When density forces collapse, backdrop clusters collapse before emphasised ones.
 - Inside a project region, the region's own clusters collapse first; the region itself collapses only once everything in it already has (§5.5).
 - Layout is incremental: only affected clusters re-solve on a change. Unaffected nodes don't move.
@@ -166,7 +178,7 @@ Dragging never sets position — the canvas is auto-laid-out. A drag is a **gest
 - **Collapse:** a region's title bar has a chevron; collapsed, it becomes a summary card (like a cluster). Collapse state is per view. Above the cluster-collapse threshold, deepest projects collapse first.
 - **Due date is derived only** — earliest and latest dates across all members (including children), shown in the header as a span. Recurring members contribute **only their materialised and current occurrences**, never their infinite projection, so the span stays finite. A project with no dated members shows **no span** — just its member count. Projects have no date field of their own; to express an intended end date, add a final milestone task with that date.
 - **Completion:** a project has no checkbox and is **never auto-completed or prompted**. Projects are ongoing containers — all their current tasks being done usually means the user hasn't added the next ones yet, not that the project is finished. The header shows progress (done/total) and, when everything is done, a quiet "all clear" marker. Archiving a project is always a deliberate action (right-click → *Archive project*), which archives the region and its members. An **incomplete** member that something outside the project depends on triggers the same confirm as archiving it alone (§8.3), listing every outside dependent — the project boundary doesn't make it someone else's problem.
-- **Time layout inside a region** uses the same global time axis, so a project region spans horizontally from its earliest to latest member.
+- **Members lay out inside a region** using the view's layout mode, and the region is measured around the result. Regions pack as blocks against one another; nothing aligns them to a shared axis, because there isn't one.
 
 ---
 
@@ -192,13 +204,13 @@ Views are switchable lenses over one graph. Each has a default layout mode, filt
 
 | View | Default contents | Layout | Arrows |
 |---|---|---|---|
-| **Active** | Incomplete tasks, upcoming and recently-passed events, notes; items completed or passed within the archive delay (dimmed). People and places appear only as satellites of what's shown, never on their own | Time + Spring | Dependencies; connections on focus |
-| **Upcoming** | Dated tasks and events grouped Overdue / Today / This week / Later / **Waiting** — the last holding **undated tasks that are *waiting*** (they have no date because something else must happen first) | Time grid | Dependencies |
+| **Active** | Incomplete tasks, upcoming and recently-passed events, notes; items completed or passed within the archive delay (dimmed). People and places appear only as satellites of what's shown, never on their own | Chains + Spring | Dependencies; connections on focus |
+| **Upcoming** | Tasks and events in **bands** — Overdue / Today / This week / Later / **Waiting**, the last holding undated tasks waiting on something else. Bands stack down the canvas and a chain stays whole inside its band, sorted by its earliest date. Bands are grouping, not an axis: within one, position still means links | Chains + Spring | Dependencies |
 | **Recent** | Created or edited in the last 7 days | Spring | Dependencies + connections |
 | **People** | People as hubs, tasks around them | Spring | Connections |
 | **Places** | Locations as hubs | Spring | Connections |
-| **Projects** | Top-level project regions, collapsed by default | Time grid | Dependencies |
-| **Archive** | Completed/archived | Time grid | On focus only |
+| **Projects** | Top-level project regions, collapsed by default | Chains + Spring | Dependencies |
+| **Archive** | Completed/archived, most recent first | Chains + Spring | On focus only |
 
 ### 7.1 Smart defaults (v1: rule-based)
 Rules deciding what's emphasised (full opacity) vs backdrop in Active. Any one matching is enough — they are a union, not a precedence chain, and rule 5 is simply what's left:
@@ -218,7 +230,7 @@ Filter chips sit above the canvas; "Reset to defaults" appears when the set diff
 **Views are designed, not user-created.** Each is a considered way of analysing the graph — there is no "new view" button and no duplication. This keeps every view meaningful and keeps the switcher short.
 
 Users can, per view:
-- adjust **filters**, **layout mode**, **arrow policy**, **cluster-collapse threshold** and **"No date" column side**
+- adjust **filters**, **layout mode**, **arrow policy** and **cluster-collapse threshold**
 - **hide** views they don't use and **reorder** the switcher
 - assign a hotkey (`⌥1`–`⌥9`)
 - **Reset to factory**
@@ -274,7 +286,7 @@ Single-key shortcuts are suppressed while a field is in Editing state (§3.3) �
 ## 10. Subtasks
 
 - A Task may hold an ordered **checklist of subtasks** (title + checkbox only — no dates, links, or subtasks of their own).
-- On the canvas the card shows only a **collapsed count** ("3/5"). Clicking it **opens the subtask list in the sidebar**, not on the card — the card's canvas footprint never changes, so no layout reflow is triggered.
+- On the canvas the card shows only a **collapsed count** ("3/5"). Clicking it **opens the subtask list in the sidebar**, not on the card — a checklist is work *inside* one object, and the canvas is for relationships *between* them. (The card does grow for its own notes and meta — §3.2b — so this is a rule about what belongs on the canvas, not about avoiding reflow.)
 - The sidebar subtask list supports add, reorder (drag), check, and ⋯ → *Promote to task*. The card's count updates live.
 - Subtasks do not affect the parent's completion automatically; checking the last one shows a "Complete this task?" prompt.
 - **Promotion:** a subtask's ⋯ menu → *Promote to task*. It becomes a full Task, **linked as a prerequisite of its parent**, inherits the parent's project, and is removed from the checklist. Undoable as one step.
@@ -377,6 +389,8 @@ Single-key shortcuts are suppressed while a field is in Editing state (§3.3) �
 
 ## 19. Time model: scheduled, due, recurrence
 
+Dates are card content and card state. None of this section places anything (§5.1).
+
 ### 19.1 The two dates
 
 | Field | Meaning | Optional time | Recurs |
@@ -384,23 +398,23 @@ Single-key shortcuts are suppressed while a field is in Editing state (§3.3) �
 | **Scheduled** | When *I intend to work on it* | Yes | **Yes** — this is the recurrence field |
 | **Due** | The **deadline** — when it must be finished | Yes | No, but derives from Scheduled (§19.3) |
 
-- **Either may exist alone.** Scheduled-only = "I'll do this Monday, no hard deadline". Due-only = "must be done by the 29th, haven't decided when". Neither = undated, lives in the "No date" column.
+- **Either may exist alone.** Scheduled-only = "I'll do this Monday, no hard deadline". Due-only = "must be done by the 29th, haven't decided when". Neither = undated, which the canvas treats no differently from anything else.
 - Times are **optional on both** and default to none (all-day). A time on Scheduled means "start around then"; a time on Due means "deadline is that moment", used for the overdue calculation.
 - Setting a Due earlier than its Scheduled is allowed but flagged: the card shows a small conflict marker ("scheduled after deadline").
 
-### 19.2 Position on the time axis
-Resolution order for where a card sits (§5.1):
-1. **Overdue and unplanned** → the **Overdue** column (§19.5): the deadline has passed and the task isn't scheduled for today or later.
-2. **Scheduled** date (+ time at hour zoom), when the deadline has already passed — late work sits on the day you have committed to doing it.
-3. **Due** date (+ time) if present — until the deadline passes, the deadline is what matters spatially.
-4. Otherwise **Scheduled** date (+ time).
-5. Otherwise the **"No date"** column.
+### 19.2 What a card says about its dates
+A card carries its dates in its meta row, in this order of prominence:
+1. **Due** — the deadline, shown as a pill. Red once passed, amber for today, neutral-strong within three days (§16).
+2. **Scheduled** — shown beside it as plain text ("Mon") or as the recurrence when it recurs ("weekly").
+3. Neither — nothing is shown, and nothing is implied. An undated task is not late, not backlogged, and not anywhere special on the canvas.
 
-A task sitting at its **due** date (rule 3) shows a **faint tick mark** at its scheduled position with a hairline back to the card, so you can see intent and deadline at once without two nodes. A task sitting at its **scheduled** date (rules 2 and 4) draws no tick — its deadline is on the card, struck through if it has passed.
+Both dates are legible at once without a second node and without a tick, because the card has room for them and position isn't carrying the information.
 
 ### 19.3 Recurrence
 - **Only Scheduled recurs.** The recurrence pattern (your existing Daily / Weekly / Monthly / Yearly builder with on/at/every) generates scheduled occurrences.
 - **Due is derived by an offset** from each occurrence — e.g. "scheduled every Monday, due +2 days" gives a Wednesday deadline each week. The offset is set once on the series; a fixed non-recurring Due is not permitted on a recurring task (it would be a deadline the series outlives).
+- In the sidebar this means the **Due row changes shape** once a recurrence is set: it stops being a date picker and becomes an offset ("+2 days after each Monday"). Setting a recurrence on a task that already has a fixed Due converts that Due to the equivalent offset and says so.
+- The recurrence builder carries the offset field alongside **Repeat / On / At / Every**, and the working-day options below.
 - An offset **longer than the interval** (weekly, due +10 days) is allowed but warned: "Deadlines will overlap — Monday's is still open when Tuesday's starts." Overlapping occurrences render side by side rather than stacked.
 - **Working-day handling is part of the pattern**, not a global rule — the recurrence builder carries the options (every weekday, skip weekends, "on the last working day of the month", and an explicit "if it falls on a non-working day → skip / move earlier / move later"). No implicit skipping happens anywhere else.
 
@@ -418,7 +432,7 @@ A recurrence is a **rule**; occurrences are **projections of that rule**. Every 
 #### 19.4.1 Favouring the current occurrence
 - In **Active**, the **current occurrence** (the earliest incomplete one) renders at full strength; **future occurrences are dimmed** (~40 %) with a compact style. They remain clickable and completable — the dimming communicates "you probably meant this one", not a restriction.
 - In **Upcoming**, all occurrences render equally; that view is about the future.
-- Past occurrences follow the normal completed/skipped/archived path; past **incomplete** ones collapse into a single card in the Overdue column (§19.5).
+- Past occurrences follow the normal completed/skipped/archived path; past **incomplete** ones collapse into the series' single overdue card (§19.5).
 
 #### 19.4.2 Completing out of order
 - Completing a future occurrence while an earlier one is still incomplete prompts: **"Skip Monday 25 Aug?"** with *Skip* / *Leave it* / *Cancel*.
@@ -429,21 +443,20 @@ A recurrence is a **rule**; occurrences are **projections of that rule**. Every 
 - Available from the action row on any occurrence (`⌘⌫`), from the out-of-order prompt above, and from an overdue occurrence's card.
 - **Bulk skip is per-series only:** an overdue occurrence offers "Skip all earlier occurrences of this task". There is no global "skip everything overdue" — that would hide real work.
 - Skipping materialises the occurrence (it's a stored exception).
-- **A skipped prerequisite counts as unmet**, so dependents stay *waiting*. The dependent's card offers *Mark as clear* to dismiss the waiting state (§4.5). This matches "didn't happen" for events (§20.4).
+- **A skipped prerequisite counts as unmet**, so dependents stay *waiting*. The dependent's card offers *Mark as clear* to dismiss the waiting state (§4.6). This matches "didn't happen" for events (§20.4).
 - Reversible: *Unskip* returns it to incomplete.
 
 ### 19.5 Overdue behaviour
 - A task is overdue when its Due (or Scheduled, if no Due) has passed. Overdue cards get the red date pill (§16).
-- **The Overdue column holds late work you have no plan for.** It sits immediately left of Today, separated by a rule, and takes every overdue task that is **not scheduled for today or later**. Late work you *have* scheduled sits in the day you scheduled it, still wearing the red pill: a passed deadline changes a card's colour, not its column.
-- Once a deadline has passed, **the scheduled date decides placement** (§19.2, rule 2). The only open question about late work is when you are going to do it.
-- The stored dates never change. A card in the Overdue column shows its deadline **struck through** — `24 Aug` — and the column sorts oldest-first. The strike is the whole signal; there is no second line repeating the date.
-- **A recurring task contributes one card**, its earliest incomplete occurrence, carrying a "+6 earlier" badge that expands in place. Thirty missed Mondays are one row until you ask for them; §19.4.3 offers to skip them in bulk.
-- The Overdue column is present in every time-based layout mode and is scrollable independently if it grows tall.
-- The action row on an overdue card offers **"Reschedule to today"**, which rewrites the **scheduled** date only (undoable) — **the deadline is the deadline** and is never moved by this action. The card moves into Today's column. A task with a **deadline** keeps its red pill there — the deadline is still missed; a task that only ever had a **scheduled** date is simply on today's list again, no longer overdue, because intent is allowed to change and a promise isn't. For a recurring task it rewrites only that occurrence, materialising it; the rule is untouched.
-- Rationale: the graph stays honest about what was promised, and work you have committed to a day appears on that day.
+- **Overdue is a state a card wears, not a place it goes.** The card stays exactly where its links put it and turns red. Nothing moves, nothing is filed away, and the graph doesn't rearrange itself because a date passed.
+- Overdue work is **counted** where it can be seen without hunting: a badge on Active and Upcoming in the view switcher (§16), a count in the Inbox header for inbox items (§3.2), and the **Overdue** band at the top of Upcoming (§7).
+- The stored dates never change. The pill shows the deadline **struck through** — `24 Aug` — and that is the whole signal.
+- **A recurring task shows one card**, its earliest incomplete occurrence, carrying a "+6 earlier" badge that expands in place. Thirty missed Mondays are one card until you ask for them; §19.4.3 offers to skip them in bulk.
+- The action row on an overdue card offers **"Reschedule"**, which rewrites the **scheduled** date only (undoable) — **the deadline is the deadline** and is never moved by this action. A task with a deadline keeps its red pill afterwards: the deadline is still missed. A task that only ever had a scheduled date is simply planned again, no longer overdue, because intent is allowed to change and a promise isn't.
+- Rationale: a passed date is information about a task, not a reason to move it away from the work it belongs to.
 
 ### 19.6 Dependencies and time
-- A prerequisite whose date falls **after** its dependent's produces the **warning-coloured arrow** (§4.5) — the graph's own scheduling conflict indicator.
+- A prerequisite whose date falls **after** its dependent's produces the **warning-coloured arrow** (§4.6) — the graph's own scheduling conflict indicator.
 - Completing a prerequisite does **not** shift any dependent's dates automatically; messynotes never silently reschedules. The dependent's card offers a one-click "Shift to after *Call Leighton*" when a conflict exists.
 
 ### 19.7 Calendar events
@@ -460,7 +473,7 @@ The practical test: if it would still happen whether or not you did anything, it
 
 ### 20.2 Properties
 - **Title, notes, date, optional time.**
-- **Optional duration.** With a duration the event draws as a **span** across the time axis (a bar spanning its columns); without one it's a point node.
+- **Optional duration.** A duration is shown on the card as a range ("Wed 09:00 → Thu 12:00"); with no time axis to span, it changes what the card says rather than how wide it is.
 - **Recurrence** using the same builder and the same projection/materialisation model as tasks (§19.4). Since events aren't completed, occurrences materialise only when edited or linked, and each passes into its *passed* state on its own date.
 - **Links:** People, Locations, Notes (connections) and Tasks/Events (dependencies).
 - **Project membership:** events can be members of a project exactly like tasks, and count toward its derived date span.
@@ -474,7 +487,7 @@ The practical test: if it would still happen whether or not you did anything, it
 
 ### 20.4 Events in the dependency graph
 Events participate in dependencies in **both directions**:
-- **Task → Event** ("pack the van *before* the delivery window"): the task is prep for the event. **An event is never *waiting*** — it happens whether or not the prep is done (§20.1), so it is never dimmed by an incomplete prerequisite. It carries a quiet "2 of 3 prep tasks done" marker instead, and a prep task dated after the event gets the warning arrow (§4.5).
+- **Task → Event** ("pack the van *before* the delivery window"): the task is prep for the event. **An event is never *waiting*** — it happens whether or not the prep is done (§20.1), so it is never dimmed by an incomplete prerequisite. It carries a quiet "2 of 3 prep tasks done" marker instead, and a prep task dated after the event gets the warning arrow (§4.6).
 - **Event → Task** ("*after* the delivery arrives, unpack it"): the event is a prerequisite. The dependent shows "waiting on *Delivery window*" and is dimmed until the event passes.
 - **Automatic clearing:** an event prerequisite satisfies itself when its time passes — dependents un-dim automatically, no user action needed. This is the main practical difference from a task prerequisite.
 - **Unless marked "didn't happen"**, in which case dependents stay *waiting* and the arrow turns warning-coloured. The dependent's card offers *Mark as clear*.
@@ -482,7 +495,7 @@ Events participate in dependencies in **both directions**:
 
 ### 20.5 On the canvas
 - Distinct visual class from cards: lower-profile, no checkbox, a calendar/clock glyph, and a horizontal bar rather than a card when a duration is set.
-- Position on the time axis is the event's own start (with time position at hour zoom); events never move to the Overdue column (§19.5) — a past event stays where it happened.
+- An event sits in the graph like any other node, placed by its links (§5.1). Its date is on the card; a passed event dims where it stands.
 - Imported events carry a small source badge until edited locally (§15).
 - Events can be focused, mirrored across clusters, and searched like any other object.
 
@@ -500,25 +513,28 @@ Events participate in dependencies in **both directions**:
 
 *Resolved in the 1.2 consistency pass: what the Overdue column actually holds and what "Reschedule to today" does spatially (§19.2, §19.5); that archiving never launders a skipped or didn't-happen prerequisite (§8.3); that an event is never* waiting *(§20.4); that a dependent with other prerequisites doesn't clear (§8.1); that undo restores view and focus but not filters (§12); that de-materialisation happens on undo and on* Reset to series *(§12, §19.4); that people and locations link to events and can belong to many projects (§2); how imported recurrences and cancellations behave (§15); where undated waiting tasks go in Upcoming (§7); and how emphasis and collapse divide the work (§5.2).*
 
+*Resolved in the 1.3 pass, against the Figma file: **the time axis is gone** — placement is force-directed and dates are worn, not occupied (§1, §5.1, §19.2, §19.5); a prerequisite sits below its dependents, so the drag edge bands invert (§4.3); the card has a defined anatomy with an expanded state (§3.2b); typing is a first-class way to link (§4.4); and the action row creates as well as links (§4.1). The design's fixed-due-on-a-recurring-task was the one place the spec won: the sidebar's Due row becomes an offset (§19.3).*
+
 *What follows is what remains open.*
 
 ### Layout
 - Exact spring constants and cluster-repulsion tuning; needs prototyping with real data.
 - The 12-neighbour cap before a hop paginates (§6) is a guess; a person with 14 tasks may well want all 14.
 - A dependency chain that spans two sibling projects: which region hosts the arrow's midpoint, and does the chain count as one cluster or two for collapse purposes?
-- How do project regions behave in Spring-only mode where there's no shared time axis to align them?
+- Nothing aligns regions to anything now. Do they need a packing rule of their own, or is spring repulsion between blocks enough?
+- Does a card expanding in place (§3.2b) fight cluster collapse (§5.2)? Expansion raises local density, which is exactly what triggers collapse.
 
 ### Projects
 - Very wide headers (20+ people) push the region's content down — acceptable, or switch to a compact avatar stack above some count?
 
 ### Dragging
 - Touch: edge bands at 12 px are too small; needs a different affordance.
+- **Chains build upward** — prerequisites below, arrows pointing up (§5.1), taken from the Figma. Most flowcharts run the other way, and "drop below to put it before" reads oddly in §4.3. Deliberate, or worth flipping before it sets?
 
 ### Lifecycle
 - Recurrence + dependency: does an occurrence wait for the *previous* occurrence's dependents to finish?
 - Density threshold needs empirical tuning; 1 node / 12 000 px² is a guess.
-- Placement now changes when a deadline passes (§19.2, rule 2), so a card can move columns overnight with no user action. Right in principle — is it disorienting in practice?
-- A task overdue *and* scheduled for a past day sits in the Overdue column, which means the plan you made and missed leaves no trace on that day. Acceptable, or should the day keep a ghost?
+- With dates off the canvas, the only places overdue work is visible are the red pill, the switcher badge and Upcoming's band (§19.5). Is that enough, or does something still need to put late work in front of you?
 
 ### Events
 - "Didn't happen" on a recurring occurrence — does it offer to apply to the series?
@@ -526,7 +542,8 @@ Events participate in dependencies in **both directions**:
 - Should tasks linked to a "didn't happen" event be offered a bulk reschedule?
 
 ### Time model
-- A recurring task's Overdue card collapses its earlier occurrences behind a "+N earlier" badge (§19.5). Does the same collapsing belong anywhere else, or is Overdue the only place a series piles up?
+- A recurring task shows one overdue card with a "+N earlier" badge (§19.5). Does the same collapsing belong anywhere else, or is a late series the only place occurrences pile up?
+- Upcoming bands chains by earliest date (§7). A chain straddling Today and Later has to land in one band — earliest is a guess, not a principle.
 
 ### Deferred to v2+
 - Manual position override / pin in place.
