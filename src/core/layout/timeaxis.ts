@@ -1,3 +1,4 @@
+import type { Inferred } from "./inferred";
 import type { Column, Granularity, LayoutNode, LayoutOptions } from "./types";
 
 // SPEC 5.1 — X is the date axis. SPEC 19.5 — everything past its date collapses into
@@ -37,7 +38,11 @@ export interface Axis {
   xOf: (column: number) => number;
 }
 
-export function buildAxis(nodes: LayoutNode[], opts: LayoutOptions): Axis {
+export function buildAxis(
+  nodes: LayoutNode[],
+  opts: LayoutOptions,
+  inferred: Map<string, Inferred> = new Map(),
+): Axis {
   const { granularity: g, now, columnWidth, noDateSide } = opts;
   const today = periodStart(now, g);
 
@@ -46,12 +51,25 @@ export function buildAxis(nodes: LayoutNode[], opts: LayoutOptions): Axis {
   let anyUndated = false;
   for (const n of nodes) {
     if (!n.date) {
-      anyUndated = true;
+      // An item whose position is inferred from its chain never lands in "No date",
+      // so it must not cause that column to exist either.
+      if (!inferred.has(n.id)) anyUndated = true;
       continue;
     }
     const offset = periodsBetween(today, periodStart(n.date, g), g);
     if (offset < 0) anyOverdue = true;
     else maxAhead = Math.max(maxAhead, offset);
+  }
+
+  // An inferred position can fall past the last dated item, so the axis has to make
+  // room for it — otherwise a dependent gets clamped onto its own prerequisite's column
+  // and the two read as simultaneous.
+  const nodeById = new Map(nodes.map((node) => [node.id, node]));
+  for (const hint of inferred.values()) {
+    const anchor = nodeById.get(hint.anchor);
+    if (!anchor?.date) continue;
+    const anchorAhead = periodsBetween(today, periodStart(anchor.date, g), g);
+    maxAhead = Math.max(maxAhead, Math.max(0, anchorAhead) + hint.offset);
   }
 
   const columns: Column[] = [];
@@ -74,14 +92,31 @@ export function buildAxis(nodes: LayoutNode[], opts: LayoutOptions): Axis {
   const overdueIndex = byKey.get("overdue") ?? 0;
   const noDateIndex = byKey.get("nodate") ?? 0;
 
+  const firstDate = columns.find((c) => c.kind === "date")?.index ?? 0;
+  const lastDate = [...columns].reverse().find((c) => c.kind === "date")?.index ?? firstDate;
+
+  const dateColumnOf = (date: string): number => {
+    const start = periodStart(date, g);
+    const offset = periodsBetween(today, start, g);
+    if (offset < 0) return overdueIndex;
+    return byKey.get(start) ?? overdueIndex;
+  };
+
   return {
     columns,
     columnOf(node) {
-      if (!node.date) return noDateIndex;
-      const start = periodStart(node.date, g);
-      const offset = periodsBetween(today, start, g);
-      if (offset < 0) return overdueIndex;
-      return byKey.get(start) ?? overdueIndex;
+      if (node.date) return dateColumnOf(node.date);
+
+      const hint = inferred.get(node.id);
+      if (!hint) return noDateIndex;
+      const anchor = nodeById.get(hint.anchor);
+      if (!anchor?.date) return noDateIndex;
+
+      // An anchor sitting in Overdue has no true position on the axis, so anything
+      // derived from it starts at today rather than further into the past.
+      const base = dateColumnOf(anchor.date);
+      const from = base === overdueIndex ? firstDate : base;
+      return Math.min(lastDate, Math.max(firstDate, from + hint.offset));
     },
     xOf: (column) => columns[column]?.x ?? 0,
   };

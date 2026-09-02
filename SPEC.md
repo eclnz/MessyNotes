@@ -1,6 +1,6 @@
 # messynotes — Canvas Interaction Model Spec
 
-**Version:** 1.2 draft · **Target:** Desktop (mouse + keyboard); touch deferred
+**Version:** 1.3 draft · **Target:** Desktop (mouse + keyboard); touch deferred
 **Scope:** How objects are created, linked, arranged, focused, filtered and retired on the canvas. Visual styling, data model and sync are out of scope.
 **Scale target:** 100+ nodes — many small dependency chains, dozens of people and places.
 **Product shape (v1):** single-user, local-first, in-app notifications only, read-only calendar import.
@@ -133,6 +133,7 @@ Dragging never sets position — the canvas is auto-laid-out. A drag is a **gest
 - **Undated tasks** occupy a **"No date"** column at the far right (setting: far left as "backlog").
 - Time axis granularity adapts to zoom: days → weeks → months. Column headers stick to the top edge.
 - Dependency arrows flow with time; backwards arrows are the warning colour (§4.5).
+- Cards in an **inferred** position (§19.2) sit on the axis without being dated. They are placed relative to their chain, never given a date, and are drawn so the difference is visible.
 - **The Overdue column (§19.5) is order-preserving**: everything in it is older than Today, and it sorts oldest-first, so the axis still reads left-to-right by date and no spurious backwards arrows arise from the grouping. The "No date" column is the one place where horizontal order carries no date meaning.
 
 ### 5.2 Clustering (large graphs)
@@ -406,7 +407,16 @@ Archive delay is global (general settings), not per view. Changing one view's se
 Resolution order for where a card sits (§5.1):
 1. **Due** date (+ time at hour zoom) if present — the deadline is what matters spatially.
 2. Otherwise **Scheduled** date (+ time).
-3. Otherwise the **"No date"** column.
+3. Otherwise, if it is joined by **dependency** to something dated, a position **inferred from its chain**: one column before its nearest dated dependent, or one column after its nearest dated prerequisite, one column per hop.
+4. Otherwise the **"No date"** column.
+
+**Why step 3 exists.** Sending every undated item to "No date" is right for a loose thought and wrong for a chain: a chain whose members are only partly dated gets torn from one end of the axis to the other. It is not an edge case — in a representative vault half the items carry no date, and a milestone with dated children is the ordinary shape of a project. Inferring the position keeps the chain readable and keeps "No date" meaning what it should: things that genuinely aren't anywhere yet.
+
+Three rules keep it honest:
+
+- **Only dependencies infer position.** A connection to a person, place or note never moves anything — that is what §5.3's mirrors are for.
+- **The axis makes room.** An inferred position that falls past the last dated column extends the axis rather than being clamped onto its own prerequisite's column, which would read as simultaneous.
+- **An inferred position is not a date, and must not look like one.** The card carries no date pill, and its column tick is drawn dashed. Inference decides *where a card sits*; it never writes a date, and the item stays undated everywhere else in the app — in filters, in Upcoming, and in a project's derived span.
 
 A task with both shows a **faint tick mark** at its scheduled position with a hairline back to the card, so you can see intent and deadline at once without two nodes.
 
@@ -523,6 +533,8 @@ Events participate in dependencies in **both directions**:
 
 *Resolved in the v1.0–1.1 passes: events as dependency targets, cluster definition, archive-delay scope, overdue placement, project completion, recurrence projection, waiting/clear vocabulary, connections vs projects, archived prerequisites, undo scope, time zones, and view configurability.*
 
+*Resolved in the v1.3 pass: where an undated task in a dependency chain belongs (§19.2) — it is placed relative to its chain rather than banished to "No date", which is now reserved for items genuinely joined to nothing dated.*
+
 *Resolved in the v1.2 pass: the force model and its acceptance criteria (§5.6); layout freezing during a drag (§4.3); the scheduling warning being computed from dates rather than screen position (§4.5, §5.1); clusters that span projects rendering split (§5.2); density expressed as viewport coverage (§5.2); project regions in Spring-only mode and the two-row header cap (§5.5); archiving a project with externally-depended-on members (§5.5, §8); preview targets withdrawing on cancel (§4.1); undo with a missing view or focus target (§12); occurrence de-materialisation (§19.4); dependencies on a recurring series, and occurrences not waiting on each other by default (§19.6.1); event render shapes (§20.2); "didn't happen" never applying to a series (§20.3); and no bulk reschedule for a cancelled event's dependents (§20.4).*
 
 ### Calibration — first measurements taken
@@ -551,7 +563,6 @@ Still genuinely open:
 
 ### Genuinely still open
 
-- **Where does an undated task in a dependency chain belong?** §19.2 sends every undated item to the "No date" column, which is right for a loose thought but tears a chain apart when only some of its members have dates. In the example vault this is not an edge case: 27 of 53 items are undated, and a chain like *Webhook delivery is idempotent* → *Add idempotency keys* (due 11 Sep) is drawn from one end of the axis to the other. Options: leave it (the axis stays honest, and Upcoming already surfaces undated waiting tasks); place an undated chain member adjacent to its nearest dated neighbour instead; or give the "No date" column a position derived from its chain. This wants deciding before the canvas is built on top of the engine.
 - **Does a project region's own area count toward coverage (§5.2)?** Counting it makes a region full of small cards collapse sooner than the same cards loose on the canvas — possibly right, since a region is itself a summary, but it means membership changes when things collapse.
 - **Turning off "each occurrence waits for the previous" (§19.6.1) mid-series.** Presumably every waiting occurrence clears at once; worth confirming that isn't surprising when a long backlog un-dims in one step.
 

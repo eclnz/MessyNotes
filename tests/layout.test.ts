@@ -259,3 +259,84 @@ describe("defaults", () => {
     expect(DEFAULTS.kConn / DEFAULTS.kDep).toBeCloseTo(0.3, 2);
   });
 });
+
+describe("undated items in a chain (SPEC 19.2)", () => {
+  const dated = (id: string, offset: number): LayoutNode => ({
+    id,
+    kind: "task",
+    date: day(offset),
+    ...CARD,
+  });
+  const undated = (id: string): LayoutNode => ({ id, kind: "task", ...CARD });
+
+  it("places an undated prerequisite immediately before its dated dependent", () => {
+    const nodes = [dated("anchor", 6), undated("prereq")];
+    // "anchor depends on prereq" — prereq is the prerequisite, so it comes earlier.
+    const edges: LayoutEdge[] = [{ from: "anchor", to: "prereq", rel: "dependency" }];
+    const r = solve({ nodes, edges, options: { now: NOW } });
+    const a = r.placements.get("anchor")?.column ?? 0;
+    expect(r.placements.get("prereq")?.column).toBe(a - 1);
+  });
+
+  it("places an undated dependent immediately after its dated prerequisite", () => {
+    const nodes = [dated("anchor", 6), undated("next")];
+    const edges: LayoutEdge[] = [{ from: "next", to: "anchor", rel: "dependency" }];
+    const r = solve({ nodes, edges, options: { now: NOW } });
+    const a = r.placements.get("anchor")?.column ?? 0;
+    expect(r.placements.get("next")?.column).toBe(a + 1);
+  });
+
+  it("spreads a run of undated prerequisites left, one column per hop", () => {
+    const nodes = [dated("anchor", 8), undated("u1"), undated("u2")];
+    const edges: LayoutEdge[] = [
+      { from: "anchor", to: "u1", rel: "dependency" },
+      { from: "u1", to: "u2", rel: "dependency" },
+    ];
+    const r = solve({ nodes, edges, options: { now: NOW } });
+    const a = r.placements.get("anchor")?.column ?? 0;
+    expect(r.placements.get("u1")?.column).toBe(a - 1);
+    expect(r.placements.get("u2")?.column).toBe(a - 2);
+  });
+
+  it("leaves a loose thought in No date, and drops the column when nothing needs it", () => {
+    const loose = solve({
+      nodes: [dated("anchor", 4), undated("loose")],
+      edges: [],
+      options: { now: NOW },
+    });
+    expect(loose.columns.some((c) => c.kind === "nodate")).toBe(true);
+    expect(loose.placements.get("loose")?.column).toBeGreaterThan(
+      loose.placements.get("anchor")?.column ?? 0,
+    );
+
+    const none = solve({
+      nodes: [dated("anchor", 4), undated("linked")],
+      edges: [{ from: "anchor", to: "linked", rel: "dependency" }],
+      options: { now: NOW },
+    });
+    expect(none.columns.some((c) => c.kind === "nodate")).toBe(false);
+  });
+
+  it("does not infer from a connection — only dependencies decide position", () => {
+    const nodes = [
+      dated("anchor", 4),
+      { id: "dana", kind: "person", width: 120, height: 34 } as LayoutNode,
+    ];
+    const edges: LayoutEdge[] = [{ from: "anchor", to: "dana", rel: "connection" }];
+    const r = solve({ nodes, edges, options: { now: NOW } });
+    const nodate = r.columns.find((c) => c.kind === "nodate");
+    expect(r.placements.get("dana")?.column).toBe(nodate?.index);
+  });
+
+  it("clamps to the axis rather than running off it", () => {
+    const nodes = [dated("anchor", 0), undated("before1"), undated("before2")];
+    const edges: LayoutEdge[] = [
+      { from: "anchor", to: "before1", rel: "dependency" },
+      { from: "before1", to: "before2", rel: "dependency" },
+    ];
+    const r = solve({ nodes, edges, options: { now: NOW } });
+    const first = r.columns.find((c) => c.kind === "date")?.index ?? 0;
+    expect(r.placements.get("before1")?.column).toBeGreaterThanOrEqual(first);
+    expect(r.placements.get("before2")?.column).toBeGreaterThanOrEqual(first);
+  });
+});

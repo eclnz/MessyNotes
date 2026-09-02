@@ -1,4 +1,5 @@
 import { findClusters } from "./clusters";
+import { inferUndatedColumns } from "./inferred";
 import { buildAxis } from "./timeaxis";
 import {
   type Cluster,
@@ -27,7 +28,8 @@ export interface SolveInput {
 export function solve(input: SolveInput): LayoutResult {
   const opts: LayoutOptions = { ...DEFAULTS, ...input.options };
   const { nodes, edges } = input;
-  const axis = buildAxis(nodes, opts);
+  const inferred = inferUndatedColumns(nodes, edges);
+  const axis = buildAxis(nodes, opts, inferred);
   const clusters = findClusters(nodes, edges);
 
   const n = nodes.length;

@@ -17,7 +17,9 @@ export interface LayoutNode {
 }
 
 export interface LayoutEdge {
+  /** For a dependency this is the dependent: `from` depends on `to`. */
   from: string;
+  /** For a dependency this is the prerequisite, and so belongs earlier in time. */
   to: string;
   /** SPEC 2 — dependencies shape the layout; connections pull far more weakly. */
   rel: "dependency" | "connection";
