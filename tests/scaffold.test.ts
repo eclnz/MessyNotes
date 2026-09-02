@@ -6,6 +6,6 @@ import { describe, expect, it } from "vitest";
 describe("scaffold", () => {
   it("ships the spec it is built against", () => {
     const spec = readFileSync(new URL("../SPEC.md", import.meta.url), "utf8");
-    expect(spec).toContain("**Version:** 1.1 draft");
+    expect(spec).toContain("**Version:** 1.2 draft");
   });
 });
