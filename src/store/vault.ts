@@ -1,94 +1,50 @@
-import { mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
-import type { HistoryEntry, Item } from "../core/model";
-import {
-  monthKey,
-  parseHistory,
-  parseItems,
-  parseProjects,
-  serializeItem,
-  serializeItems,
-} from "./parse";
-import type { VaultData, VaultStore } from "./port";
+import linksRaw from "../../fixtures/example-vault/links.ndjson?raw";
+import objectsRaw from "../../fixtures/example-vault/objects.ndjson?raw";
+import type { Link, Task, Vault, VaultObject } from "../core/objects";
 
-// SPEC 9 — records are one line each, grouped one file per calendar month of creation.
-// Not used by the browser prototype; this is the adapter the desktop shell binds.
+// SPEC 18 — local-first. The vault lives in a local store, the app works offline, and
+// there is no account. Export and import is a single JSON file.
 
-export class FsVaultStore implements VaultStore {
-  private cache = new Map<string, Item[]>();
+const STORAGE_KEY = "messynotes.vault.v1";
 
-  constructor(private root: string) {}
+const lines = <T>(text: string): T[] =>
+  text
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .map((l) => JSON.parse(l) as T);
 
-  private monthPath(key: string) {
-    return join(this.root, "items", `${key}.ndjson`);
+export const exampleVault = (): Vault => ({
+  objects: lines<VaultObject>(objectsRaw),
+  links: lines<Link>(linksRaw),
+});
+
+export function loadVault(): Vault {
+  try {
+    const stored = localStorage.getItem(STORAGE_KEY);
+    if (stored) return JSON.parse(stored) as Vault;
+  } catch {
+    // A vault that will not parse is not worth failing to start over.
   }
+  return exampleVault();
+}
 
-  async load(): Promise<VaultData> {
-    const itemsDir = join(this.root, "items");
-    await mkdir(itemsDir, { recursive: true });
-    const files = (await readdir(itemsDir)).filter((f) => f.endsWith(".ndjson")).sort();
-
-    const items: Item[] = [];
-    for (const f of files) {
-      const parsed = parseItems(await readFile(join(itemsDir, f), "utf8"));
-      this.cache.set(f.replace(".ndjson", ""), parsed);
-      items.push(...parsed);
-    }
-    return {
-      items,
-      projects: parseProjects(await this.readOptional("projects.ndjson")),
-      history: parseHistory(await this.readOptional("history.ndjson")),
-    };
-  }
-
-  private async readOptional(name: string): Promise<string> {
-    try {
-      return await readFile(join(this.root, name), "utf8");
-    } catch {
-      return "";
-    }
-  }
-
-  /** Append. No rewrite — capture is the hot path. */
-  async create(item: Item): Promise<void> {
-    const key = monthKey(item);
-    const path = this.monthPath(key);
-    await mkdir(dirname(path), { recursive: true });
-    const list = this.cache.get(key) ?? [];
-    list.push(item);
-    this.cache.set(key, list);
-    await appendLine(path, serializeItem(item));
-  }
-
-  async update(item: Item): Promise<void> {
-    const key = monthKey(item);
-    const list = this.cache.get(key) ?? [];
-    const i = list.findIndex((x) => x.id === item.id);
-    if (i < 0) return this.create(item);
-    list[i] = item;
-    await atomicWrite(this.monthPath(key), serializeItems(list));
-  }
-
-  async remove(item: Item): Promise<void> {
-    const key = monthKey(item);
-    const list = (this.cache.get(key) ?? []).filter((x) => x.id !== item.id);
-    this.cache.set(key, list);
-    await atomicWrite(this.monthPath(key), serializeItems(list));
-  }
-
-  async history(entry: HistoryEntry): Promise<void> {
-    await appendLine(join(this.root, "history.ndjson"), JSON.stringify(entry));
+export function saveVault(vault: Vault): void {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(vault));
+  } catch {
+    // Private windows and full quotas are not errors worth interrupting anyone for.
   }
 }
 
-async function appendLine(path: string, line: string): Promise<void> {
-  const { appendFile } = await import("node:fs/promises");
-  await appendFile(path, `${line}\n`, "utf8");
+export const clearVault = (): void => localStorage.removeItem(STORAGE_KEY);
+
+export const exportJson = (vault: Vault): string => JSON.stringify(vault, null, 2);
+
+let counter = 0;
+export function newId(prefix: string): string {
+  counter += 1;
+  return `${prefix}-${Date.now().toString(36)}${counter.toString(36)}`;
 }
 
-/** Temp file, then rename. A torn write must never leave a truncated month. */
-async function atomicWrite(path: string, contents: string): Promise<void> {
-  const tmp = `${path}.tmp-${process.pid}`;
-  await writeFile(tmp, contents, "utf8");
-  await rename(tmp, path);
-}
+export const isTask = (o: VaultObject | undefined): o is Task => o?.type === "task";

@@ -1,162 +1,169 @@
-import { clearLayoutCache } from "../canvas/layout";
 import { projectColor } from "../canvas/theme";
-import type { Item, Kind } from "../core/model";
-import { NOW, commands, useApp } from "./store";
+import { type VaultObject, dateOf, titleOf } from "../core/objects";
+import type { Scene } from "../scene/build";
+import { useApp } from "../store/app";
+import * as cmd from "../store/commands";
 
-const KINDS: Kind[] = ["note", "task", "milestone"];
+const STATE_LABEL: Record<string, string> = {
+  clear: "clear",
+  waiting: "waiting",
+  done: "done",
+  skipped: "skipped",
+  passed: "passed",
+  "didnt-happen": "didn't happen",
+};
 
-export function Inspector() {
-  const selected = useApp((s) => s.selected);
-  const version = useApp((s) => s.version);
-  const st = useApp.getState();
-  const item = selected ? st.index.items.get(selected) : undefined;
+export function Inspector({ scene }: { scene: Scene }) {
+  const app = useApp();
+  const byId = new Map(app.vault.objects.map((o) => [o.id, o] as const));
+  const object = app.selected ? byId.get(app.selected) : undefined;
 
-  if (!item) {
+  if (!object) {
     return (
       <aside className="inspector empty">
-        <p className="hint-title">Nothing selected</p>
+        <p className="lead">Nothing selected</p>
         <p>
-          Click anywhere on the plane and start typing. <kbd>Enter</kbd> makes a sibling,{" "}
-          <kbd>Tab</kbd> makes a child — building a list is building a tree.
+          Click a card to focus it — its neighbours stay, everything else fades back.{" "}
+          <kbd>Shift</kbd>+<kbd>→</kbd> brings in the next hop.
+        </p>
+        <p>
+          Nothing here is ever prevented. A task whose prerequisites are unmet is <em>waiting</em>,
+          and still completable.
         </p>
       </aside>
     );
   }
 
-  const idx = st.index;
-  const project = item.project ? idx.projects.get(item.project) : undefined;
-  const parent = idx.parentOf(item.id);
-  const children = idx.children(item.id);
-  const blocks = item.links.filter((l) => l.type === "blocks");
-  const evidence = idx.inboundOf(item.id).filter((b) => b.link.type === "evidence-for");
-  const tier = idx.tier(item.id);
-  const history = idx.historyFor(item.id);
-  const pushes = idx.dueChanges(item.id);
-
-  const rerender = () => {
-    clearLayoutCache();
-    st.bump();
-  };
+  const state = scene.derived.state.get(object.id) ?? "clear";
+  const project = "project" in object && object.project ? byId.get(object.project) : undefined;
+  const waiting = scene.derived.waitingOn.get(object.id) ?? [];
+  const prerequisites = scene.derived.prerequisites.get(object.id) ?? [];
+  const dependents = scene.derived.dependents.get(object.id) ?? [];
+  const connections = scene.derived.connections.get(object.id) ?? [];
+  const copies = scene.copies.get(object.id) ?? 1;
 
   return (
-    <aside className="inspector" key={`${item.id}-${version}`}>
-      <div className="chips">
-        {KINDS.map((k) => (
-          <button
-            type="button"
-            key={k}
-            className={`chip ${item.kind === k ? "on" : ""}`}
-            onClick={() => {
-              commands.setKind(st.ctx, item.id, k);
-              rerender();
-            }}
-          >
-            {k}
-          </button>
-        ))}
+    <aside className="inspector">
+      <div className="row">
+        <span className={`type ${object.type}`}>{object.type}</span>
+        <span className={`state ${state}`}>{STATE_LABEL[state]}</span>
+        {scene.derived.tier.get(object.id) === "archived" && (
+          <span className="state">archived</span>
+        )}
+        {copies > 1 && <span className="state">×{copies} mirrors</span>}
       </div>
 
-      <p className="inspector-text">{item.text}</p>
+      <h2>{titleOf(object)}</h2>
 
-      {project && (
-        <div className="project-row">
+      {project && project.type === "project" && (
+        <p className="project">
           <span className="swatch" style={{ background: projectColor(project.hue) }} />
-          {project.parent ? `${idx.projects.get(project.parent)?.name} / ` : ""}
           {project.name}
-        </div>
+        </p>
       )}
 
       <dl className="facts">
-        <Fact k="tier" v={tier} />
-        {item.status && <Fact k="status" v={item.status} />}
-        <Fact
-          k="due"
-          v={item.due ?? "—"}
-          warn={!!item.due && item.status === "open" && Date.parse(item.due) < Date.parse(NOW)}
-        />
-        {pushes > 0 && <Fact k="due pushed" v={`${pushes}×`} warn={pushes > 1} />}
-        <Fact k="created" v={item.created.slice(0, 10)} />
-        <Fact k="modified" v={item.modified.slice(0, 10)} />
-        {item.resolved && <Fact k="resolved" v={item.resolved.slice(0, 10)} />}
-        <Fact k="weight" v={st.weightOf(item.id).toFixed(2)} />
-        {item.status === "open" && <Fact k="urgency" v={idx.urgencyOf(item, NOW).toFixed(2)} />}
+        {object.type === "task" && (
+          <>
+            <dt>due</dt>
+            <dd className={scene.derived.overdue.has(object.id) ? "warn" : ""}>
+              {object.due ?? "—"}
+            </dd>
+            <dt>scheduled</dt>
+            <dd>{object.scheduled ?? "—"}</dd>
+          </>
+        )}
+        {object.type === "event" && (
+          <>
+            <dt>date</dt>
+            <dd>{object.date}</dd>
+            {object.durationDays !== undefined && (
+              <>
+                <dt>duration</dt>
+                <dd>{object.durationDays} days</dd>
+              </>
+            )}
+          </>
+        )}
+        {"recurrence" in object && object.recurrence && (
+          <>
+            <dt>repeats</dt>
+            <dd>{object.recurrence}</dd>
+          </>
+        )}
+        <dt>modified</dt>
+        <dd>{object.modified.slice(0, 10)}</dd>
       </dl>
 
-      {item.kind !== "note" && (
-        <div className="actions">
-          <button
-            type="button"
-            onClick={() => {
-              commands.setStatus(st.ctx, item.id, item.status === "done" ? "open" : "done");
-              rerender();
-            }}
-          >
-            {item.status === "done" ? "Reopen" : "Mark done"}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              commands.setStatus(st.ctx, item.id, item.status === "parked" ? "open" : "parked");
-              rerender();
-            }}
-          >
-            {item.status === "parked" ? "Unpark" : "Park"}
-          </button>
-        </div>
+      {waiting.length > 0 && (
+        <p className="waiting-note">
+          Waiting on {waiting.length}. Still completable — nothing here is blocked.
+        </p>
       )}
 
-      <Group label="Parent" items={parent ? [parent] : []} />
-      <Group label="Children" items={children} />
-      <Group
-        label="Blocks"
-        items={blocks.map((l) => idx.items.get(l.to)).filter((i): i is Item => !!i)}
-      />
-      <Group
-        label="Evidence"
-        items={evidence.map((b) => idx.items.get(b.from)).filter((i): i is Item => !!i)}
-      />
+      <div className="actions">
+        {object.type === "task" && (
+          <button
+            type="button"
+            onClick={() => app.apply(cmd.toggleComplete(app.vault, object.id, app.now))}
+          >
+            {state === "done" ? "Reopen" : "Complete"}
+          </button>
+        )}
+        {object.type === "event" && state !== "clear" && (
+          <button
+            type="button"
+            onClick={() => app.apply(cmd.toggleDidNotHappen(app.vault, object.id, app.now))}
+          >
+            {object.didNotHappen ? "It did happen" : "Didn't happen"}
+          </button>
+        )}
+        <button type="button" onClick={() => app.apply(cmd.deleteObject(app.vault, object.id))}>
+          Delete
+        </button>
+      </div>
 
-      <p className="section-label">History</p>
-      <ul className="history">
-        {history.map((h) => (
-          <li key={`${h.t}-${h.op}-${h.to ?? ""}`}>
-            <span className="t">{h.t.slice(0, 10)}</span>
-            <span className="op">{h.op.replace("_", " ")}</span>
-            {h.from && h.to && (
-              <span className="delta">
-                {h.from} → {h.to}
-              </span>
-            )}
-          </li>
-        ))}
-      </ul>
+      <Group label="Prerequisites" ids={prerequisites} byId={byId} unmet={new Set(waiting)} />
+      <Group label="Dependents" ids={dependents} byId={byId} />
+      <Group label="Connections" ids={connections} byId={byId} />
     </aside>
   );
 }
 
-function Fact({ k, v, warn }: { k: string; v: string; warn?: boolean }) {
-  return (
-    <>
-      <dt>{k}</dt>
-      <dd className={warn ? "warn" : ""}>{v}</dd>
-    </>
-  );
-}
-
-function Group({ label, items }: { label: string; items: Item[] }) {
-  const select = useApp((s) => s.select);
-  if (items.length === 0) return null;
+function Group({
+  label,
+  ids,
+  byId,
+  unmet,
+}: {
+  label: string;
+  ids: string[];
+  byId: Map<string, VaultObject>;
+  unmet?: Set<string>;
+}) {
+  const app = useApp();
+  if (ids.length === 0) return null;
   return (
     <div className="group">
-      <p className="section-label">{label}</p>
-      <ul className="links">
-        {items.map((i) => (
-          <li key={i.id}>
-            <button type="button" onClick={() => select(i.id)}>
-              {i.text}
-            </button>
-          </li>
-        ))}
+      <p className="label">{label}</p>
+      <ul>
+        {ids.map((id) => {
+          const o = byId.get(id);
+          if (!o) return null;
+          return (
+            <li key={id}>
+              <button
+                type="button"
+                className={unmet?.has(id) ? "unmet" : ""}
+                onClick={() => app.setFocus(id)}
+              >
+                <span className={`dot ${o.type}`} />
+                {titleOf(o)}
+                {dateOf(o) ? <span className="when">{dateOf(o)?.slice(5)}</span> : null}
+              </button>
+            </li>
+          );
+        })}
       </ul>
     </div>
   );

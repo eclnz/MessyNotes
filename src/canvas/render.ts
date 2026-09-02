@@ -1,25 +1,29 @@
-import type { Item, Project } from "../core/model";
-import type { Tier } from "../core/settle";
+import type { ItemState } from "../core/derived";
+import { objectIdOf } from "../core/layout";
+import { type Project, type VaultObject, dateOf, titleOf } from "../core/objects";
+import type { ArrowPolicy } from "../core/views";
+import type { Scene } from "../scene/build";
 import { type Camera, toScreen } from "./camera";
-import { type Box, FONT, LINE_H } from "./layout";
-import type { Scene } from "./scene";
-import { T, projectColor } from "./theme";
+import { BACKDROP_ALPHA, T, WAITING_ALPHA, projectColor } from "./theme";
 
-export interface DrawState {
-  items: Item[];
+// SPEC 5, 16, 20.5 — drawing what the engine placed. Nothing here decides a position.
+
+export interface DrawInput {
   scene: Scene;
-  cam: Camera;
-  matched: Set<string> | null;
-  selected: string | null;
+  camera: Camera;
+  byId: Map<string, VaultObject>;
   projects: Map<string, Project>;
-  tier: (id: string) => Tier;
-  weightOf: (id: string) => number;
   now: string;
+  focus?: string;
+  selected?: string;
+  arrows: ArrowPolicy;
 }
 
+/** Below this the plane reads as a graph: nodes collapse to dots (SPEC 5.2). */
 const DOT_ZOOM = 0.42;
+const DAY = 86_400_000;
 
-export function draw(canvas: HTMLCanvasElement, s: DrawState): void {
+export function draw(canvas: HTMLCanvasElement, input: DrawInput): void {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
   const dpr = window.devicePixelRatio || 1;
@@ -30,276 +34,349 @@ export function draw(canvas: HTMLCanvasElement, s: DrawState): void {
     canvas.height = vh * dpr;
   }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
   ctx.fillStyle = T.bg;
   ctx.fillRect(0, 0, vw, vh);
-  drawGrid(ctx, s.cam, vw, vh);
 
-  const visible = s.items.filter((i) => s.tier(i.id) !== "settled" || matches(s, i.id));
-  const alphaOf = (id: string) => (s.matched === null || s.matched.has(id) ? 1 : 0.3);
+  const { scene, camera } = input;
+  const sx = (x: number) => toScreen(camera, vw, vh, x, 0)[0];
+  const sy = (y: number) => toScreen(camera, vw, vh, 0, y)[1];
+  const z = camera.zoom;
 
-  drawEdges(ctx, s, visible, vw, vh, alphaOf);
+  drawColumns(ctx, input, vw, vh, sx);
+  drawRegions(ctx, input, sx, sy, z);
+  drawEdges(ctx, input, sx, sy, z);
 
-  if (s.cam.zoom < DOT_ZOOM) {
-    for (const item of visible) drawDot(ctx, s, item, vw, vh, alphaOf(item.id));
-  } else {
-    for (const item of visible) {
-      const box = s.scene.boxes.get(item.id);
-      if (box) drawCard(ctx, s, item, box, vw, vh, alphaOf(item.id));
-    }
+  for (const node of scene.nodes) {
+    const place = scene.layout.placements.get(node.id);
+    const object = input.byId.get(objectIdOf(node.id));
+    if (!place || !object) continue;
+    const x = sx(place.x);
+    const y = sy(place.y) - (node.height * z) / 2;
+    drawObject(ctx, input, object, node.id, x, y, node.width * z, node.height * z, z);
   }
   ctx.globalAlpha = 1;
 }
 
-const matches = (s: DrawState, id: string) => s.matched === null || s.matched.has(id);
-
-function drawGrid(ctx: CanvasRenderingContext2D, cam: Camera, vw: number, vh: number) {
-  const step = 44 * cam.zoom;
-  if (step < 14) return;
-  const ox = (((vw / 2 - cam.x * cam.zoom) % step) + step) % step;
-  const oy = (((vh / 2 - cam.y * cam.zoom) % step) + step) % step;
-  ctx.fillStyle = T.grid;
-  for (let x = ox; x < vw; x += step) {
-    for (let y = oy; y < vh; y += step) ctx.fillRect(x, y, 1.4, 1.4);
-  }
+function alphaFor(input: DrawInput, objectId: string): number {
+  const state = input.scene.derived.state.get(objectId);
+  const base = input.scene.emphasised.has(objectId) ? 1 : BACKDROP_ALPHA;
+  // SPEC 4.5 — waiting is dimmed and labelled, never prevented.
+  if (state === "waiting") return base * WAITING_ALPHA;
+  if (state === "done" || state === "passed" || state === "skipped") return base * 0.62;
+  return base;
 }
 
-function centre(box: Box, cam: Camera, vw: number, vh: number): [number, number] {
-  return toScreen(cam, vw, vh, box.x + box.w / 2, box.y + box.h / 2);
+function drawColumns(
+  ctx: CanvasRenderingContext2D,
+  input: DrawInput,
+  _vw: number,
+  vh: number,
+  sx: (x: number) => number,
+) {
+  ctx.lineWidth = 1;
+  for (const column of input.scene.layout.columns) {
+    const x = sx(column.x) - 8 * input.camera.zoom;
+    ctx.strokeStyle = T.grid;
+    ctx.setLineDash(column.kind === "date" ? [] : [3, 4]);
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, vh);
+    ctx.stroke();
+    if (column.kind !== "date") {
+      ctx.setLineDash([]);
+      ctx.fillStyle = T.faint;
+      ctx.font = "10px ui-monospace, SFMono-Regular, monospace";
+      ctx.fillText(column.kind === "overdue" ? "overdue" : "no date", x + 5, 13);
+    }
+  }
+  ctx.setLineDash([]);
+}
+
+/** SPEC 5.5 — a region is a container drawn behind its members, nested regions inset. */
+function drawRegions(
+  ctx: CanvasRenderingContext2D,
+  input: DrawInput,
+  sx: (x: number) => number,
+  sy: (y: number) => number,
+  z: number,
+) {
+  for (const region of input.scene.regions) {
+    const x = sx(region.x);
+    const y = sy(region.y);
+    const w = region.width * z;
+    const h = region.height * z;
+    const hue = projectColor(region.hue, 46, 40);
+    ctx.globalAlpha = region.depth > 0 ? 0.5 : 0.34;
+    ctx.fillStyle = T.region;
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, 10 * z);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = hue;
+    ctx.lineWidth = (region.depth > 0 ? 0.8 : 1.2) * z;
+    ctx.globalAlpha = region.depth > 0 ? 0.4 : 0.6;
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+
+    if (z > 0.3) {
+      ctx.fillStyle = hue;
+      ctx.font = `600 ${11 * z}px ui-sans-serif, system-ui, sans-serif`;
+      ctx.textBaseline = "middle";
+      ctx.fillText(region.name, x + 12 * z, y + 13 * z);
+      ctx.fillStyle = T.faint;
+      ctx.font = `${10 * z}px ui-monospace, SFMono-Regular, monospace`;
+      ctx.fillText(
+        `${region.memberCount}`,
+        x + 12 * z + ctx.measureText(region.name).width + 34 * z,
+        y + 13 * z,
+      );
+    }
+  }
 }
 
 function drawEdges(
   ctx: CanvasRenderingContext2D,
-  s: DrawState,
-  items: Item[],
-  vw: number,
-  vh: number,
-  alphaOf: (id: string) => number,
+  input: DrawInput,
+  sx: (x: number) => number,
+  sy: (y: number) => number,
+  z: number,
 ) {
-  const ids = new Set(items.map((i) => i.id));
-  ctx.lineCap = "round";
-  for (const item of items) {
-    const from = s.scene.boxes.get(item.id);
-    if (!from) continue;
-    for (const link of item.links) {
-      if (!ids.has(link.to)) continue;
-      const to = s.scene.boxes.get(link.to);
-      if (!to) continue;
-      const [x1, y1] = centre(from, s.cam, vw, vh);
-      const [x2, y2] = centre(to, s.cam, vw, vh);
+  const { scene, arrows, focus } = input;
+  const showConnections =
+    arrows === "connections" ||
+    arrows === "dependencies+connections" ||
+    (arrows === "on-focus" && focus !== undefined);
+  const showDependencies = arrows !== "connections";
 
-      ctx.globalAlpha = Math.min(alphaOf(item.id), alphaOf(link.to)) * 0.95;
-      ctx.setLineDash([]);
-      ctx.strokeStyle = T.edge;
-      ctx.lineWidth = 1.4;
-      if (link.type === "blocks") {
-        ctx.strokeStyle = T.edgeBlocks;
-        ctx.setLineDash([6, 5]);
-        ctx.lineWidth = 1.6;
-      } else if (link.type === "evidence-for") {
-        ctx.setLineDash([2, 4]);
-        ctx.lineWidth = 1.2;
-      } else if (link.type === "relates-to") {
-        ctx.globalAlpha *= 0.5;
-        ctx.setLineDash([2, 6]);
-      }
+  for (const edge of scene.edges) {
+    const dependency = edge.rel === "dependency";
+    if (dependency && !showDependencies) continue;
+    if (!dependency && !showConnections && !touchesFocus(edge, focus)) continue;
 
-      const mx = (x1 + x2) / 2;
-      const my = (y1 + y2) / 2;
-      const bend = Math.min(38, Math.hypot(x2 - x1, y2 - y1) * 0.16);
+    const a = scene.layout.placements.get(edge.from);
+    const b = scene.layout.placements.get(edge.to);
+    const na = scene.nodes.find((n) => n.id === edge.from);
+    const nb = scene.nodes.find((n) => n.id === edge.to);
+    if (!a || !b || !na || !nb) continue;
+
+    const alpha = Math.min(
+      alphaFor(input, objectIdOf(edge.from)),
+      alphaFor(input, objectIdOf(edge.to)),
+    );
+    const x1 = sx(a.x + na.width / 2);
+    const y1 = sy(a.y);
+    const x2 = sx(b.x + nb.width / 2);
+    const y2 = sy(b.y);
+
+    // SPEC 4.5, 19.6 — the warning compares dates, never screen positions.
+    const conflict = dependency && prerequisiteLate(input, edge.from, edge.to);
+    ctx.globalAlpha = alpha * (dependency ? 0.95 : 0.4);
+    ctx.strokeStyle = conflict ? T.warning : dependency ? T.edge : T.faint;
+    ctx.lineWidth = (dependency ? 1.4 : 1) * Math.max(z, 0.5);
+    ctx.setLineDash(dependency ? [] : [2, 4]);
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    if (dependency && z > 0.4) {
+      // The arrow points from prerequisite to dependent: the direction work flows.
+      const angle = Math.atan2(y1 - y2, x1 - x2);
+      const head = 8 * z;
+      ctx.fillStyle = conflict ? T.warning : T.edge;
       ctx.beginPath();
       ctx.moveTo(x1, y1);
-      ctx.quadraticCurveTo(mx + bend * 0.3, my - bend, x2, y2);
-      ctx.stroke();
-
-      if (link.type === "blocks") {
-        ctx.setLineDash([]);
-        const a = Math.atan2(y2 - my, x2 - mx);
-        ctx.beginPath();
-        ctx.moveTo(x2, y2);
-        ctx.lineTo(x2 - 9 * Math.cos(a - 0.4), y2 - 9 * Math.sin(a - 0.4));
-        ctx.lineTo(x2 - 9 * Math.cos(a + 0.4), y2 - 9 * Math.sin(a + 0.4));
-        ctx.closePath();
-        ctx.fillStyle = T.edgeBlocks;
-        ctx.fill();
-      }
+      ctx.lineTo(x1 - head * Math.cos(angle - 0.4), y1 - head * Math.sin(angle - 0.4));
+      ctx.lineTo(x1 - head * Math.cos(angle + 0.4), y1 - head * Math.sin(angle + 0.4));
+      ctx.closePath();
+      ctx.fill();
     }
   }
-  ctx.setLineDash([]);
   ctx.globalAlpha = 1;
 }
 
-function roundRect(
+const touchesFocus = (edge: { from: string; to: string }, focus?: string): boolean =>
+  focus !== undefined && (objectIdOf(edge.from) === focus || objectIdOf(edge.to) === focus);
+
+function prerequisiteLate(
+  input: DrawInput,
+  dependentNode: string,
+  prerequisiteNode: string,
+): boolean {
+  const dependent = input.byId.get(objectIdOf(dependentNode));
+  const prerequisite = input.byId.get(objectIdOf(prerequisiteNode));
+  const a = dependent && dateOf(dependent);
+  const b = prerequisite && dateOf(prerequisite);
+  return Boolean(a && b && b > a);
+}
+
+function drawObject(
   ctx: CanvasRenderingContext2D,
+  input: DrawInput,
+  o: VaultObject,
+  nodeId: string,
   x: number,
   y: number,
   w: number,
   h: number,
-  r: number,
+  z: number,
 ) {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + w, y, x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r);
-  ctx.arcTo(x, y, x + w, y, r);
-  ctx.closePath();
-}
-
-function drawDot(
-  ctx: CanvasRenderingContext2D,
-  s: DrawState,
-  item: Item,
-  vw: number,
-  vh: number,
-  alpha: number,
-) {
-  const box = s.scene.boxes.get(item.id);
-  if (!box) return;
-  const [x, y] = centre(box, s.cam, vw, vh);
-  const w = s.weightOf(item.id);
-  const r = Math.max(2.2, Math.min(7, 2 + w * 0.7));
-  const p = item.project ? s.projects.get(item.project) : undefined;
-  ctx.globalAlpha = alpha;
-  ctx.fillStyle = p ? projectColor(p.hue) : T.faint;
-  ctx.beginPath();
-  ctx.arc(x, y, r, 0, Math.PI * 2);
-  ctx.fill();
-  if (item.kind === "milestone") {
-    ctx.strokeStyle = p ? projectColor(p.hue, 32) : T.ink;
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.arc(x, y, r + 3.5, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-}
-
-function drawCard(
-  ctx: CanvasRenderingContext2D,
-  s: DrawState,
-  item: Item,
-  box: Box,
-  vw: number,
-  vh: number,
-  alpha: number,
-) {
-  const [x, y] = toScreen(s.cam, vw, vh, box.x, box.y);
-  const z = s.cam.zoom;
-  const w = box.w * z;
-  const h = box.h * z;
-  const done = item.status === "done";
-  const parked = item.status === "parked";
-  const settled = s.tier(item.id) === "settled";
-  const project = item.project ? s.projects.get(item.project) : undefined;
+  const { scene } = input;
+  const state = scene.derived.state.get(o.id) ?? "clear";
+  const alpha = alphaFor(input, o.id);
+  const project = "project" in o && o.project ? input.projects.get(o.project) : undefined;
   const hue = project ? projectColor(project.hue) : T.faint;
+  const pill = o.type === "person" || o.type === "location";
 
-  ctx.globalAlpha = alpha * (done || parked || settled ? 0.62 : 1);
+  if (z < DOT_ZOOM) {
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = project ? hue : T.faint;
+    ctx.beginPath();
+    ctx.arc(x + w / 2, y + h / 2, Math.max(2, 4 * z), 0, Math.PI * 2);
+    ctx.fill();
+    return;
+  }
 
-  ctx.save();
-  ctx.shadowColor = T.shadow;
-  ctx.shadowBlur = 10 * z;
-  ctx.shadowOffsetY = 2 * z;
-  ctx.fillStyle = item.kind === "note" ? "#FBFCFC" : T.card;
-  roundRect(ctx, x, y, w, h, 6 * z);
+  ctx.globalAlpha = alpha;
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, pill ? h / 2 : 5 * z);
+  ctx.fillStyle =
+    o.type === "note" ? T.note : o.type === "event" ? T.event : pill ? T.pill : T.card;
   ctx.fill();
-  ctx.restore();
-
-  ctx.strokeStyle = item.kind === "milestone" ? hue : T.cardBorder;
-  ctx.lineWidth = (item.kind === "milestone" ? 1.6 : 1) * z;
-  roundRect(ctx, x, y, w, h, 6 * z);
+  ctx.strokeStyle = o.type === "event" ? T.accent : pill ? T.faint : T.border;
+  ctx.lineWidth = (o.type === "event" ? 1.2 : 1) * z;
   ctx.stroke();
 
-  // project stripe
-  if (project) {
-    ctx.save();
-    roundRect(ctx, x, y, w, h, 6 * z);
-    ctx.clip();
+  if (project && !pill) {
     ctx.fillStyle = hue;
-    ctx.globalAlpha = ctx.globalAlpha * (item.kind === "note" ? 0.55 : 1);
-    ctx.fillRect(x, y, 3.2 * z, h);
-    ctx.restore();
+    ctx.fillRect(x, y, 3 * z, h);
   }
 
-  const px = 13 * z;
-  const markY = y + 16 * z;
-
-  if (item.kind === "task") {
-    const size = 11 * z;
-    const bx = x + px + 1 * z;
-    const by = markY - size / 2;
-    ctx.lineWidth = 1.3 * z;
-    ctx.strokeStyle = done ? T.accent : T.faint;
-    roundRect(ctx, bx, by, size, size, 2.5 * z);
-    if (done) {
+  let textX = x + 10 * z;
+  if (o.type === "task") {
+    const box = 10 * z;
+    const bx = x + 9 * z;
+    const by = y + 14 * z - box / 2;
+    ctx.lineWidth = 1.2 * z;
+    ctx.strokeStyle = state === "done" ? T.accent : T.faint;
+    ctx.beginPath();
+    ctx.roundRect(bx, by, box, box, 2 * z);
+    if (state === "done") {
       ctx.fillStyle = T.accent;
       ctx.fill();
-      ctx.strokeStyle = "#fff";
-      ctx.lineWidth = 1.7 * z;
-      ctx.beginPath();
-      ctx.moveTo(bx + size * 0.24, by + size * 0.52);
-      ctx.lineTo(bx + size * 0.44, by + size * 0.72);
-      ctx.lineTo(bx + size * 0.78, by + size * 0.28);
-      ctx.stroke();
     } else {
       ctx.stroke();
     }
-  } else if (item.kind === "milestone") {
-    const r = 5.5 * z;
-    const cx = x + px + 6 * z;
-    ctx.fillStyle = hue;
-    ctx.beginPath();
-    ctx.moveTo(cx, markY - r);
-    ctx.lineTo(cx + r, markY);
-    ctx.lineTo(cx, markY + r);
-    ctx.lineTo(cx - r, markY);
-    ctx.closePath();
-    ctx.fill();
-  }
-
-  ctx.font = FONT[item.kind].replace(/\d+px/, (m) => `${Number.parseFloat(m) * z}px`);
-  ctx.fillStyle = item.kind === "note" ? T.muted : T.ink;
-  ctx.textBaseline = "middle";
-  let ty = y + 20 * z;
-  for (const line of box.lines) {
-    ctx.fillText(line, x + box.textX * z, ty);
-    if (done) {
-      const tw = ctx.measureText(line).width;
-      ctx.strokeStyle = T.faint;
-      ctx.lineWidth = 1 * z;
-      ctx.beginPath();
-      ctx.moveTo(x + box.textX * z, ty);
-      ctx.lineTo(x + box.textX * z + tw, ty);
-      ctx.stroke();
-    }
-    ty += LINE_H * z;
-  }
-
-  if (item.due) {
-    const overdue = !done && Date.parse(item.due) < Date.parse(s.now);
-    ctx.font = `${10.5 * z}px ui-monospace, SFMono-Regular, Menlo, monospace`;
-    ctx.fillStyle = overdue ? T.overdue : T.faint;
-    const label = item.due.slice(5).replace("-", "/");
-    ctx.fillText(overdue ? `overdue ${label}` : `due ${label}`, x + box.textX * z, y + h - 14 * z);
-  }
-
-  if (parked) {
-    ctx.font = `${10 * z}px ui-monospace, SFMono-Regular, Menlo, monospace`;
-    ctx.fillStyle = T.faint;
-    ctx.fillText("parked", x + w - 46 * z, y + h - 14 * z);
-  }
-
-  if (item.pinned) {
+    textX = x + 24 * z;
+  } else if (o.type === "event") {
     ctx.fillStyle = T.accent;
     ctx.beginPath();
-    ctx.arc(x + w - 10 * z, y + 10 * z, 3 * z, 0, Math.PI * 2);
+    ctx.arc(x + 15 * z, y + 14 * z, 3.4 * z, 0, Math.PI * 2);
     ctx.fill();
+    textX = x + 24 * z;
+  } else if (pill) {
+    ctx.fillStyle = o.type === "person" ? T.muted : "transparent";
+    ctx.strokeStyle = T.muted;
+    ctx.lineWidth = 1.1 * z;
+    ctx.beginPath();
+    ctx.arc(x + 13 * z, y + h / 2, 3.2 * z, 0, Math.PI * 2);
+    o.type === "person" ? ctx.fill() : ctx.stroke();
+    textX = x + 22 * z;
   }
 
-  if (s.selected === item.id) {
-    ctx.globalAlpha = 1;
-    ctx.strokeStyle = T.accent;
-    ctx.lineWidth = 2;
-    roundRect(ctx, x - 3, y - 3, w + 6, h + 6, 8 * z);
+  // Title
+  ctx.fillStyle = o.type === "note" ? T.muted : T.ink;
+  ctx.font = `${o.type === "event" ? 600 : 400} ${11 * z}px ui-sans-serif, system-ui, sans-serif`;
+  ctx.textBaseline = "middle";
+  const label = titleOf(o);
+  const room = Math.max(0, Math.floor((x + w - textX - 8 * z) / (5.5 * z)));
+  const text = label.length > room ? `${label.slice(0, Math.max(0, room - 1))}…` : label;
+  const titleY = pill ? y + h / 2 : y + 14 * z;
+  ctx.fillText(text, textX, titleY);
+  if (state === "done" || state === "didnt-happen") {
+    ctx.strokeStyle = T.faint;
+    ctx.lineWidth = 1 * z;
+    ctx.beginPath();
+    ctx.moveTo(textX, titleY);
+    ctx.lineTo(textX + ctx.measureText(text).width, titleY);
     ctx.stroke();
   }
+
+  drawFooter(ctx, input, o, state, x, y, w, h, textX, z);
+
+  // SPEC 5.3 — a mirror says how many of it there are.
+  const copies = scene.copies.get(o.id) ?? 1;
+  if (copies > 1 && z > 0.5) {
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = T.faint;
+    ctx.font = `${9 * z}px ui-monospace, SFMono-Regular, monospace`;
+    ctx.fillText(`×${copies}`, x + w - 20 * z, y + h / 2);
+  }
+
+  const objectSelected = input.selected === o.id;
+  const focused = input.focus === o.id;
+  if (objectSelected || focused) {
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = T.accent;
+    ctx.lineWidth = focused ? 2.2 : 1.6;
+    ctx.beginPath();
+    ctx.roundRect(x - 3, y - 3, w + 6, h + 6, (pill ? h / 2 : 7) * z + 3);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+  void nodeId;
+}
+
+function drawFooter(
+  ctx: CanvasRenderingContext2D,
+  input: DrawInput,
+  o: VaultObject,
+  state: ItemState,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  textX: number,
+  z: number,
+) {
+  if (z < 0.55 || o.type === "person" || o.type === "location") return;
+  const footY = y + h - 11 * z;
+  ctx.font = `${9.5 * z}px ui-monospace, SFMono-Regular, monospace`;
+
+  // SPEC 4.5 — "waiting on N", with the count of prerequisites not yet met.
+  const waiting = input.scene.derived.waitingOn.get(o.id);
+  if (waiting && waiting.length > 0) {
+    ctx.fillStyle = T.muted;
+    ctx.fillText(`waiting on ${waiting.length}`, textX, footY);
+    return;
+  }
+
+  const when = dateOf(o);
+  if (!when) {
+    // SPEC 19.2 — an inferred position is not a date and must not look like one.
+    if (o.type === "task") {
+      ctx.fillStyle = T.faint;
+      ctx.fillText("no date", textX, footY);
+    }
+    return;
+  }
+
+  const days = (Date.parse(when) - Date.parse(input.now)) / DAY;
+  const overdue = input.scene.derived.overdue.has(o.id);
+  // SPEC 16 — overdue red, today amber, within three days neutral-strong.
+  ctx.fillStyle = overdue ? T.overdue : days < 1 ? T.today : days <= 3 ? T.ink : T.faint;
+  const label = when.slice(5).replace("-", "/");
+  const prefix =
+    o.type === "event"
+      ? state === "passed"
+        ? "was"
+        : "on"
+      : overdue
+        ? "overdue"
+        : state === "done"
+          ? "done"
+          : "due";
+  ctx.fillText(`${prefix} ${label}`, textX, footY);
+  void w;
 }

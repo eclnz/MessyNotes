@@ -5,3 +5,4 @@ dist/
 .shots.mjs
 .lab.mjs
 .check-app.mjs
+.app.mjs

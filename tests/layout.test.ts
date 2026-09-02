@@ -3,7 +3,9 @@ import {
   DEFAULTS,
   type LayoutEdge,
   type LayoutNode,
+  expandMirrors,
   findClusters,
+  objectIdOf,
   periodsBetween,
   solve,
 } from "../src/core/layout";
@@ -338,5 +340,63 @@ describe("undated items in a chain (SPEC 19.2)", () => {
     const first = r.columns.find((c) => c.kind === "date")?.index ?? 0;
     expect(r.placements.get("before1")?.column).toBeGreaterThanOrEqual(first);
     expect(r.placements.get("before2")?.column).toBeGreaterThanOrEqual(first);
+  });
+});
+
+describe("mirrors (SPEC 5.3)", () => {
+  const task = (id: string, offset: number, project?: string): LayoutNode => ({
+    id,
+    kind: "task",
+    date: day(offset),
+    project,
+    ...CARD,
+  });
+
+  it("mirrors a person linked into two clusters, once per cluster", () => {
+    const nodes: LayoutNode[] = [
+      task("a1", 1),
+      task("a2", 2),
+      task("b1", 3),
+      { id: "dana", kind: "person", width: 120, height: 30 },
+    ];
+    const edges: LayoutEdge[] = [
+      { from: "a2", to: "a1", rel: "dependency" },
+      { from: "a1", to: "dana", rel: "connection" },
+      { from: "b1", to: "dana", rel: "connection" },
+    ];
+    const m = expandMirrors(nodes, edges);
+    expect(m.copies.get("dana")).toBe(2);
+    expect(m.nodes.filter((n) => objectIdOf(n.id) === "dana")).toHaveLength(2);
+    // Each connection reaches the mirror in its own cluster, not across the canvas.
+    for (const e of m.edges.filter((x) => x.rel === "connection")) {
+      expect(objectIdOf(e.to)).toBe("dana");
+      expect(e.to).not.toBe("dana");
+    }
+  });
+
+  it("shows a person once per project, not once per cluster inside it", () => {
+    const nodes: LayoutNode[] = [
+      task("a1", 1, "p1"),
+      task("b1", 2, "p1"),
+      { id: "dana", kind: "person", width: 120, height: 30 },
+    ];
+    const edges: LayoutEdge[] = [
+      { from: "a1", to: "dana", rel: "connection" },
+      { from: "b1", to: "dana", rel: "connection" },
+    ];
+    expect(expandMirrors(nodes, edges).copies.get("dana")).toBe(1);
+  });
+
+  it("never mirrors a task or an event, however many things connect to it", () => {
+    const nodes: LayoutNode[] = [
+      { id: "standup", kind: "event", date: day(1), width: 214, height: 40 },
+      { id: "office", kind: "location", width: 120, height: 30 },
+      { id: "dana", kind: "person", width: 120, height: 30 },
+    ];
+    const edges: LayoutEdge[] = [
+      { from: "standup", to: "office", rel: "connection" },
+      { from: "standup", to: "dana", rel: "connection" },
+    ];
+    expect(expandMirrors(nodes, edges).copies.get("standup")).toBe(1);
   });
 });
