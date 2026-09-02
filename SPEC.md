@@ -1,589 +1,522 @@
-# MessyNotes — Product & Technical Spec
+# messynotes — Canvas Interaction Model Spec
 
-*Status: draft v0.7 — for refinement, not implementation.*
-
----
-
-## 1. Thesis
-
-Every mainstream note and task app asks the user to decide, **at the moment of capture**, where a thought belongs: which notebook, which project, which list, which tag. That decision is a tax. It is paid at the worst possible moment — while the thought is still forming — and it is paid hardest by people whose thinking is associative and emergent rather than hierarchical and upfront.
-
-MessyNotes inverts this:
-
-> **Capture is unstructured and spatial. Structure is discovered afterwards, mostly by the system, always confirmable by the user.**
-
-Three commitments follow from that, and everything else in this document is downstream of them:
-
-1. **Zero-decision capture.** Getting a thought out of your head costs one gesture. No field is mandatory. No destination is required. Type is inferred, not asked for.
-2. **Clean content, not accumulated content.** A note says one true thing. When it stops being true, it is *edited*. The system never keeps competing versions of the same idea, and never merges or rewrites text on the user's behalf.
-3. **Aggressive forgetting of residue — never of intent.** Completed one-off chores and untouched orphan notes leave the view. **An open task never does, no matter how old.** Deferring something for six months is not evidence that it does not matter.
-
-### 1.1 What this is not
-
-- Not a to-do list with a canvas bolted on. The canvas is the primary surface.
-- Not a wiki or a second brain. There is no ambition to store everything you read.
-- Not a team collaboration tool (v1 is single-user, local-first).
-- Not a calendar replacement. It is calendar-*aware*.
-- Not a cloud service. Your data stays on your machine.
+**Version:** 1.1 draft · **Target:** Desktop (mouse + keyboard); touch deferred
+**Scope:** How objects are created, linked, arranged, focused, filtered and retired on the canvas. Visual styling, data model and sync are out of scope.
+**Scale target:** 100+ nodes — many small dependency chains, dozens of people and places.
+**Product shape (v1):** single-user, local-first, in-app notifications only, read-only calendar import.
 
 ---
 
-## 2. Core concepts
+## 1. Principles
 
-### 2.1 The Item
+1. **Automatic layout.** The user never positions objects. Placement is computed from time, links, focus and view. (Manual override is parked.)
+2. **Focus-driven density.** Showing everything at once is a failure state. The canvas shows a relevant neighbourhood and lets the user expand outward deliberately.
+3. **Link from the object, not just the sidebar.** Linking is a first-class canvas action.
+4. **Nothing is ever prevented.** Dependencies inform. A task with unmet prerequisites is **waiting** — dimmed and labelled — but always completable, always editable. The words "blocked" and "locked" do not describe any behaviour in this product.
+5. **Good defaults, configurable views.** Every view ships with rule-based defaults; users tune them in a Views settings tab.
 
-The atom of the system. Everything on the canvas is an Item. An item is one thought, one task, one line of a list — never a document containing many.
+---
 
-| Field | Notes |
-|---|---|
-| `id` | ULID, stable forever |
-| `kind` | `note` \| `task` \| `milestone` |
-| `text` | Markdown body. Usually one line. |
-| `status` | `open` \| `done` \| `parked` \| `dropped` (tasks/milestones only) |
-| `due` | optional date/datetime |
-| `project` | optional — assigned by the user, never by the system |
-| `pinned` | user override that exempts from settling |
-| `created` / `modified` / `resolved` | in the file; the history log carries the full trail |
+## 2. Object types
 
-**Item kinds — there are three.**
+| Object | Canvas node? | Checkbox | Can link to | Notes |
+|---|---|---|---|---|
+| Task | Yes | Yes | Task, Event, Note, Person, Location | Has due, scheduled, recurrence, subtasks (§10) |
+| Note | Yes | No | Task, Note, Person, Location | Same card as Task minus checkbox and date metadata |
+| Person | Yes | — | Task, Note | Compact pill node; may render as mirrors (§5.3) |
+| Location | Yes | — | Task, Note | Compact node with address; may render as mirrors |
+| Event | Yes | — | Task, Event, Note, Person, Location | Something that **will happen**, not something to do (§20). Date/time, optional duration, recurrence |
+| Project | Yes (region) | — | Person, Location | Visible container; nests up to 3 levels (§5.5) |
 
-- **Note** — a thought, a fact, a fragment. No completion state, and no truth state. Notes are living text: when a note becomes wrong, the user edits it. See §2.5.
-- **Task** — a thing to do. Completes. Settles after completion *only* if it turns out to have been a chore (§2.4).
-- **Milestone** — an *outcome*, not an action. Longer horizon. "Onboarding flow ships", not "write onboarding copy". Milestones never settle; they are the skeleton a project hangs on. A milestone's progress is computed from its descendants, never entered manually.
+### Link types
+- **Dependency** — directed, between Tasks and Events in any combination (Task→Task, Task→Event, Event→Task). Arrow. Acyclic (enforced).
+- **Connection** — undirected, links an object to a **Person, Location or Note**. Plain line. A connection means "this involves that": who, where, and what to refer to. It is deliberately *not* a way to say two tasks are related — that's what projects are for.
+- **Project membership** — a Task/Note belongs to at most one Project (§5.5). Members are implicitly related; no line is drawn, they are arranged together instead. There is **no undirected Task↔Task link** — use a Project.
 
-**There is no `question` kind.** A question is a task: *understand this better*. It behaves exactly like any other task — it can be broken into children, it can block a milestone, it completes when you understand the thing. Modelling it separately bought a resolution semantic nobody needs and cost a concept everybody has to learn.
+---
 
-Kind is **inferred at capture from the text** and shown as a small chip the user can flip in one click. "call the dentist" → task. "the API returns 500 on empty body" → note. "why does the retry loop double-fire?" → task (understand it). Inference wrong 20% of the time is fine; asking every time is not.
+## 3. Creating, editing, deleting
 
-### 2.2 The Link
+### 3.1 From the canvas
+- **Double-click empty canvas** → new blank card in Editing state at the click point (initial hint only; layout takes over).
+- **Right-click empty canvas** → *New task · New event · New note · New person · New location · New project*.
+- **Right-click a card → "Add dependent task"** → new Task pre-linked as a dependent.
 
-Links are typed and directed. An untyped edge says only "these two things are somehow related", which is not enough to compute anything with — no roll-up, no blocking chain, no meaningful traversal. Typing the edges is what turns the graph from a picture into a data structure.
+### 3.2 The Inbox
+- Collapsible **Inbox** panel (left edge) for quick capture. `Enter` = Task, `Shift+Enter` = Note. **Events are never inboxed** — they are created directly on the canvas, since an event's date is a fact rather than a decision. Items are unlinked, unprojected and hidden from the canvas until placed.
+- **Out:** drag an item onto a card body → connection; onto a Task edge → dependency; onto a project region → membership; onto empty canvas → placed unlinked (appears in the "No date" column if undated).
+- **In (two-way):** drag a canvas card onto the Inbox panel to **un-place** it. This removes project membership and hides it from the canvas; **links are kept** and shown as a small count on the Inbox row. Dependents of an inboxed task remain "waiting" on it. Confirm if the card has dependencies ("Move to Inbox? 2 tasks depend on it").
+- Inbox items with links show a ↗ icon; hovering lists what they're linked to. **Dates are kept** while inboxed, so an inboxed task can still be overdue: the Inbox row shows the same red date pill as a card, and the panel header shows a count of overdue inbox items even when collapsed.
+- **Sort is user-configurable** (panel header): newest first (default), oldest first, due date, or manual drag order. The choice persists.
 
-| Type | Meaning | Created by |
+### 3.3 Editing
+- Click title/body on a focused card → inline Editing. `Enter` commits, `Esc` cancels, `Tab` next field.
+- Dates, recurrence, people, locations edit in the right sidebar (card chevron opens it).
+
+### 3.4 Auto-detection (assist, not automation)
+- On commit, title + notes are scanned for people, dates, locations.
+- Matches appear as **inline suggestion chips** under the card. One click accepts, ✕ dismisses. Nothing links without confirmation.
+
+### 3.5 Deleting
+- `Delete`/`Backspace` on a focused card, or right-click → *Delete*.
+- **No links:** deleted immediately with an *Undo* toast (10 s).
+- **Has links:** confirmation dialog listing what will be affected:
+  - "3 dependents will lose a prerequisite — reconnect them to this task's prerequisites? [Yes / No, just remove]"
+  - Connections are simply dropped. Deleting a task never deletes the people, places or notes it referenced.
+- Deleting a Person/Location with links: same confirm; linked tasks keep their other links.
+
+---
+
+## 4. Linking
+
+### 4.1 Link mode (primary)
+1. Select one card **or multi-select several** (`Shift+click`, or drag-lasso on empty canvas). Selection is cleared when the view changes — carrying it across views isn't worth the complexity it creates. The action row shows: **Link · Depends on · Edit · Complete · More**.
+2. Click **Link**. Source card(s) get a pulsing outline; cursor becomes a crosshair; valid targets brighten, invalid dim. A floating **Link bar** appears at the bottom: *"Linking 2 tasks · 0 selected · [Done] [Cancel]"*.
+3. Click targets to **select** them — each gets a numbered badge and a dashed preview line. Clicking again deselects. **Nothing is committed yet.**
+4. The user may **pan, zoom and scroll freely** while in Link mode; it persists until explicitly ended. Typing opens a search popover to add off-canvas targets (pulled into view as **previews** until committed).
+5. A **Project** is a valid target: committing assigns the source(s) to that project (moving them out of any previous one, with a note in the Link bar: "2 tasks will move from *Warehouse run*").
+6. **Done / Enter** commits all source × target links in one operation (one undo step). If the batch exceeds **20 links**, a confirm shows the count first. **Esc / Cancel** discards.
+7. Mode exits on commit or cancel only.
+
+### 4.2 Dependency mode
+- Triggered by **Depends on** (or right-click → *Depends on… / Leads to…*). Same select-then-commit flow; **Tasks and Events are valid targets**, in any combination (Task→Task, Task→Event, Event→Task, Event→Event).
+- *Depends on* creates `target → source`; *Leads to* creates `source → target`.
+- With multiple sources, every selected source gets the same prerequisites.
+- **Cycle check on commit:** any link that would create a cycle is refused with a toast naming the path ("Refused: C → A → B → C"). Non-cyclic links in the same batch still commit.
+- Duplicate links are silently ignored.
+
+### 4.3 Dragging (secondary linking method)
+Dragging never sets position — the canvas is auto-laid-out. A drag is a **gesture whose meaning is decided by the drop target**. On release the card animates to wherever layout puts it.
+
+| Drag source | Drop target | Result |
 |---|---|---|
-| `child-of` | Structural containment. The default. | Pressing Tab on a selected item |
-| `blocks` | A must finish before B can start | Drag with modifier, or Sweep |
-| `relates-to` | Weak association | Manual drag, or accepted suggestion |
-| `evidence-for` | A note that justifies a task/milestone | Sweep, or drag onto a milestone |
+| Task, Event or Inbox item | **Top edge of a Task or Event** | Dragged object becomes a **prerequisite** of the target |
+| Task, Event or Inbox item | **Bottom edge of a Task or Event** | Dragged object becomes a **dependent** of the target |
+| Any object or Inbox item | **Body of any card** | **Connection** |
+| Card or Inbox item | **Project region** | **Membership** (moves out of previous project) |
+| Card | **Empty canvas** | Removes project membership if it had one; otherwise snaps back |
+| Task or Note | **Inbox panel** | Un-places it (§3.2): leaves project, hidden from canvas, links kept. **Events cannot be inboxed** — an event has a date whether or not you're ready for it |
+| Project region | anything | **Not draggable** — re-parent via the sidebar *Parent project* field |
 
-There is no `supersedes` edge. It existed to model "this note replaced that one", which is exactly the accumulation §1.2 rejects. Duplicates are handled in §2.5.
+**Feedback while dragging**
+- Drag starts after 4 px of movement; the card lifts (shadow + slight scale) and its links follow as dashed lines.
+- **The drop is resolved on release, not on hover.** Targets arm instantly as the pointer passes over them — highlight only, nothing commits — so the user can sweep across a crowded time grid freely and simply release over the one they want. Whatever is armed at the moment of release is what happens; no hold delay and no extra confirm step. Every drop still gets a 10 s *Undo* toast.
+- Armed feedback: Task edges show a 12 px band (top = "before", bottom = "after") with a label; card bodies glow; regions get a tinted fill and their title bar reads "Add to *Warehouse run*".
+- Invalid drops (cycle, self, exceeding depth, dropping a Note on an edge — Notes have no dependencies) make the target **shake and show a tooltip** ("Would create a cycle: A → B → A"). The card snaps back.
+- `Esc` mid-drag cancels. Multi-select drag applies the same rule to every dragged card; the tooltip reports the count ("3 tasks → prerequisites of *Call Leighton*").
+- Dropping a Task onto a Task inside another project creates the dependency but **does not** change membership.
 
-The user should almost never draw a link by hand. Links come from:
+### 4.4 Removing links
+- Hover a line/arrow → thickens, shows ✕ at midpoint. Click to remove (undoable).
+- Or remove the chip in the sidebar.
+- Multi-select cards → right-click → *Unlink selected from each other*.
 
-1. **Structural gestures** — Tab makes a child, Enter makes a sibling. Building a list *is* building a tree.
-2. **Spatial proximity** — items placed near each other are probably related. Proximity generates *suggested* `relates-to` edges, shown faintly.
-3. **The Sweep** — grouping during triage creates real edges.
-4. **Clustering** — accepted suggestions materialise as edges.
-
-### 2.3 The Project
-
-A long-lived container of work that keeps producing tasks. Projects have:
-
-- a set of milestones (the outcomes that define "done")
-- a live task set
-- a **complete, permanent history** of everything ever resolved under it
-- a momentum signal (activity over the last N days) used for surfacing
-- optionally, **sub-projects**
-
-**Critically: an item's project membership is what protects it from settling.** Project work is history worth keeping. Completed work outside a project is residue.
-
-#### 2.3.1 Nesting and breakout
-
-Projects nest. A piece of work that starts as one task under "API rewrite" can grow into a strand with its own milestones, and forcing that strand to stay a flat list of tasks misrepresents it.
-
-Rules that keep nesting from becoming bureaucracy:
-
-- **Nesting is never required and never requested at capture.** It appears only when the user promotes something, or accepts a breakout suggestion.
-- **A sub-project rolls up by default.** The parent's board, timeline and history include descendants unless the user collapses them. You do not have to navigate a tree to see your own work.
-- **Depth is soft-capped at three.** Beyond that the app stops offering "make sub-project" and offers **breakout** instead.
-- **Breakout** promotes a sub-project to top-level, keeping its full history, milestones and edges. A `spun-out-of` reference to the former parent survives so the lineage is still traversable, and both projects still show the shared history.
-
-Breakout is *suggested*, not automatic, when a sub-project crosses thresholds that mean it has become its own thing:
-
-```
-suggest_breakout when
-      own_milestones ≥ 2
-  AND open_tasks ≥ 12
-  AND momentum_30d ≥ parent_momentum_30d × 0.6
-  AND cross_edges_to_parent / total_edges < 0.25
-```
-
-The last term is the important one: a strand that barely touches its parent any more is already a separate project, whatever the tree says.
-
-### 2.4 The Chore
-
-Not a separate type — a *state a completed task falls into*. At the moment of completion, a task is a chore if it has no project, no children, and nothing links to it. It has served its purpose. It settles out of every default view within days and lives on only in search.
-
-This is the retention model in one sentence: **the graph decides what was worth keeping, not the user** — and it only ever decides about things that are *finished*.
-
-### 2.5 Notes are living text
-
-A note has no status and no history of superseded versions. There is exactly one current text, and correcting it means editing it.
-
-- Editing a note **rewrites its record in place**, so the previous wording is retained nowhere. The history log records that an edit happened and when, with no payload — it never carries text. Time travel (§8) reconstructs the *shape* of the graph on a past date, not the wording of a note on that date.
-- **Duplicate detection suggests; it never merges.** When two items look like the same thought, the app surfaces them side by side and offers *keep this one* / *keep that one* / *open both to edit*. Text is never concatenated, summarised or rewritten by the system.
-- The same applies to clustering (§6) and to the Sweep: they move items between *groups*, never between *texts*.
+### 4.5 Dependency state
+- Task with incomplete prerequisites: **dimmed (~60%)** + "waiting on N" label. If any prerequisite is in the Inbox, the label reads "waiting on 2 (1 in Inbox)"; clicking it offers *Place on canvas* to pull that item out of the Inbox into the current view. Still completable; completing shows an *Undo* toast.
+- Arrow from a prerequisite due **after** its dependent is drawn in a **warning colour** (scheduling conflict). Hover explains.
 
 ---
 
-## 3. Retention & decay
+## 5. Layout
 
-The most opinionated part of the design, and the part most likely to lose user trust if it is wrong.
+### 5.1 Layout modes (per view, switchable in the canvas toolbar)
+| Mode | X axis | Y axis | Use |
+|---|---|---|---|
+| **Time + Spring** (default) | Due/scheduled date, left → right | Spring layout by links | Everyday; shows *when* and *what it's connected to* |
+| **Spring only** | Force-directed | Force-directed | Exploring relationships; People/Places views |
+| **Time grid** | Date columns | One row per chain, sorted by earliest due | Dense planning; no springs |
 
-### 3.1 The line
+- **Time position** uses the **due date** when one exists, falling back to the scheduled date (full rules in §19). Tasks with both show a faint tick at the scheduled date.
+- **Time of day** affects position only at the deepest zoom (hour granularity); at day/week/month granularity, tasks sit in the day column and the time shows on the card.
+- **Undated tasks** occupy a **"No date"** column at the far right (setting: far left as "backlog").
+- Time axis granularity adapts to zoom: days → weeks → months. Column headers stick to the top edge.
+- Dependency arrows flow with time; backwards arrows are the warning colour (§4.5).
 
-> **Settling only ever applies to finished work and to untouched orphan notes. An open task is never settled, hidden, dimmed, or expired by the system — at any age.**
+### 5.2 Clustering (large graphs)
+- **Clusters are defined by dependency chains only.** A connected set of dependency arrows — between Tasks, Events or both — is one cluster. An event that links two otherwise separate chains merges them, which is intended: it is a real dependency. Shared People/Places never merge clusters — they render as mirrors (§5.3). Projects group clusters spatially without merging them.
+- Collapse triggers on **viewport density** — nodes per unit of visible screen area — not raw node count, so zooming out collapses and zooming in expands naturally. Default threshold ≈ 1 node per 12 000 px² of viewport, tunable per view. Clusters **collapse into summary cards** ("Warehouse run · 4 tasks · 2 people · next due Tue"). Click to expand in place; `Shift+click` to expand all. Focus (§6) always expands the focused cluster.
+- Layout is incremental: only affected clusters re-solve on a change. Unaffected nodes don't move.
+- Overlap is resolved with a collision pass after springs settle; cards never overlap at rest.
 
-This is not a detail; it is a core requirement of the audience. Neurodiverse users routinely defer important tasks for long stretches, and an app that quietly retires anything untouched for 90 days would delete precisely the things that matter most and hurt most to lose. Age is not evidence. The only thing that removes an open task from view is the user saying so.
+### 5.3 Mirrors
+- A Person/Location linked into multiple clusters renders as a **mirror in each cluster**, so no long cross-canvas lines by default.
+- Each mirror shows a small **×N** badge. Hover → all mirrors pulse; click badge → temporarily draws lines between mirrors and their tasks; focusing the person (§6) collapses mirrors into one hub with all tasks arranged around it.
+- Mirrors are one object: editing any mirror edits the person.
+- Inside a project region, a person linked to several of its clusters appears **once per project**, not once per cluster.
 
-### 3.2 Rules
+### 5.4 Animation
+- All layout changes animate over ~250 ms (ease-out). Batch changes (e.g. Link commit of 12 links) animate once, not per link.
+- Newly created nodes fade + scale in; deleted nodes fade out before layout re-solves.
+- Setting: *Reduce motion* → instant snaps.
 
-**R1 — Nothing is ever deleted by the system.** Settling affects *visibility*. Deletion is manual, explicit and per-item.
-
-**R2 — Four tiers.**
-
-| Tier | Set by | Meaning |
-|---|---|---|
-| **Active** | — | Appears in canvas, project and Now views. |
-| **Parked** | **user only** | "Not now." Leaves Active views, sits in a Parked list, optionally resurfaces on a date the user picks. The honest place for a task you are not going to do this month but are not willing to drop. |
-| **Settled** | system | Hidden from default views. Reachable by search, archive, links and time travel. The record is untouched. |
-| **Deleted** | **user only** | Tombstoned 30 days, then removed. |
-
-**R3 — What settles, and when.**
-
-| Situation | Settles |
-|---|---|
-| **Any open task, any age** | **Never** |
-| Task done, no project, no children, nothing links to it (a chore) | 3 days after completion |
-| Task done, belongs to a project (at any nesting depth) | Never — it is project history |
-| Note never edited, never linked, never revisited, not in a project | 30 days after creation |
-| Note linked to anything active | Never |
-| Anything pinned, and every milestone | Never |
-| Item explicitly archived during Sweep | Immediately |
-| Item parked by the user | Immediately, into Parked (not Settled) |
-
-**R4 — Settling is visible and reversible.** A weekly digest names what settled. One click restores. The first time an item settles, the app explains itself.
-
-**R5 — Decay does not require the Sweep.** If the user never triages a single day, the system still keeps itself clean on its own (§5.1).
-
-### 3.3 Procrastination is not evidence of unimportance
-
-An old, repeatedly deferred task is usually *aversive*, not unimportant — too big, too vague, or missing a first step. The correct response is help, not demotion.
-
-After a task has been deferred five times, the app asks **once**, and never nags again:
-
-| Answer | What happens |
-|---|---|
-| **It matters, it's just hard** | Offer to break it down; the app proposes 2–3 candidate first steps from the text, and the smallest one can go straight into Now. The parent stays open. |
-| **It matters, not now** | → Parked, with an optional resurface date. |
-| **It doesn't matter** | → Dropped. |
-| **Leave it alone** | Silence on this item for 90 days. Also a first-class answer. |
-
-Deferral count is *never* used to hide, dim, or auto-drop a task, and it feeds urgency ranking only weakly (§7).
-
-### 3.4 Weight
-
-A derived score, recomputed cheaply, driving ordering and dimming as well as settling eligibility:
-
-```
-weight = base(kind)
-       + 0.5 · inbound_links
-       + 0.3 · outbound_links
-       + 1.0 · (project ? 1 : 0)
-       + 0.8 · revisits_last_30d
-       + 2.0 · (pinned ? 1 : 0)
-       − 0.02 · days_since_touch²   (capped; applies to completed items and orphan notes only)
-```
-
-Weight is a *display and lifecycle* signal. It is deliberately **not** priority — see §7.
+### 5.5 Projects
+- A Project is a **visible region** on the canvas: rounded container with a title bar, member count, and next-due summary. Members (tasks, notes, sub-projects) are laid out inside it using the view's layout mode; the region auto-sizes to fit.
+- **Nesting:** projects may contain projects, **max 3 levels**. A task belongs to exactly one project (or none); it belongs to ancestors implicitly. Nested regions render inset with a lighter border.
+- **Assigning:** (a) Link mode with the Project as target (§4.1); (b) **drag** a card into the region (§4.3); (c) sidebar *Project* field. Dragging out to empty canvas removes membership (confirm if the task has dependencies inside).
+- **Re-parenting a sub-project** is done only via its sidebar *Parent project* field. Regions themselves are not draggable — this keeps regions stable as spatial anchors.
+- **Depth limit:** any action that would exceed 3 levels (drag, Link, sidebar) is refused; the target region shakes with the tooltip "Projects can only nest 3 deep".
+- **Empty regions** stay on the canvas as-is (a small "Empty" label in the header) until the user deletes them; nothing auto-collapses or prompts.
+- **People and Locations** transcend projects but can also be **members**. Membership is shown in the region header as avatar/pin chips — **all of them, wrapping to extra header rows** as needed — and includes anyone who is a member of a child project. A person's sidebar lists their projects; a project's sidebar lists its people/places with "via *sub-project*" where inherited. Linking a person to a task does **not** auto-add them to the project; the header offers a one-click "Add to project" chip when a linked person isn't yet a member.
+- **Creating:** right-click empty canvas → *New project*; or multi-select cards → right-click → *Group into project* (prompts for a name, region wraps them).
+- **Dependencies across projects** are allowed and drawn as arrows leaving one region and entering another. They **do not** merge the projects.
+- **Collapse:** a region's title bar has a chevron; collapsed, it becomes a summary card (like a cluster). Collapse state is per view. Above the cluster-collapse threshold, deepest projects collapse first.
+- **Due date is derived only** — earliest and latest dates across all members (including children), shown in the header as a span. Recurring members contribute **only their materialised and current occurrences**, never their infinite projection, so the span stays finite. Projects have no date field of their own; to express an intended end date, add a final milestone task with that date.
+- **Completion:** a project has no checkbox and is **never auto-completed or prompted**. Projects are ongoing containers — all their current tasks being done usually means the user hasn't added the next ones yet, not that the project is finished. The header shows progress (done/total) and, when everything is done, a quiet "all clear" marker. Archiving a project is always a deliberate action (right-click → *Archive project*), which archives the region and its members.
+- **Time layout inside a region** uses the same global time axis, so a project region spans horizontally from its earliest to latest member.
 
 ---
 
-## 4. The Canvas
+## 6. Focus
 
-One continuous, infinite, pannable, zoomable plane. **There is not a canvas per day.** There is a single spatial substrate, and *day is a filter over it* — which collapses what were two code paths (today's live canvas, and the read-only archive of past canvases) into one.
+- **Click a card** → focus. Direct links (1 hop) arrange around it; everything else fades to a low-opacity backdrop.
+- **Expand outward:** "+N more" badges on the perimeter, or `Shift+→`, bring in the next hop. **Collapse** with the "–" badge or `Shift+←`.
+- **Filters win over focus.** Neighbours hidden by the current filter stay hidden; the focused card shows a muted badge "3 hidden by filter". Clicking the badge offers *Show for this focus* or *Edit filters*. The reveal is scoped to that one card and **clears as soon as focus moves elsewhere**; it never alters the view's filters.
+- **Exit:** click empty canvas or `Esc`. Returns to the view's default layout.
+- **Change focus:** click another card; re-centres with animation.
+- Focusing a Person/Location merges its mirrors into one hub (§5.3).
 
-### 4.1 Capture
-
-- **Click anywhere and type.** That is the whole capture flow. An item exists the moment a character is typed; there is no save, no confirm, no destination picker.
-- **Enter** commits and creates a sibling below, aligned. Typing a list is typing a list — but every line is its own entity in the graph.
-- **Tab** on a selected item creates a **child**, indented and edge-connected. This is the primary structuring gesture and it should feel exactly like outlining, because outlining is a motion people already have in their fingers.
-- **Shift+Tab** promotes.
-- **Escape** deselects; the item stays where it is.
-- A global capture hotkey drops an item onto the canvas from anywhere in the OS.
-
-### 4.2 Lenses (filtering)
-
-A **lens** is a saved filter, and it is the primary navigation device. Applying a lens does not move anything — it dims or hides non-matching items and **fits the viewport to what matched**, which is what keeps an infinite plane navigable.
-
-Filterable dimensions, all of them backed by the history log (§9.1):
-
-| Dimension | Examples |
-|---|---|
-| Created | today, this week, a date range |
-| Modified | touched today, untouched for 30 days |
-| Completed | resolved this week, resolved under project X |
-| Due | overdue, due this week, no due date |
-| Due changed | pushed more than twice |
-| Kind / status | open tasks, milestones, parked |
-| Project | one project, with or without sub-projects |
-| Graph | blocking something, orphaned, in a suggested cluster |
-
-Lenses compose (`open AND overdue AND project:api`), are saveable and nameable, and are keyboard-switchable. **Today** and **Now** are just built-in lenses, not special screens.
-
-**The default lens** is deliberately generous, since the point is that nothing gets stranded:
-
-```
-created:today OR modified:today OR due:<=today
-OR (kind:task AND status:open AND touched_within:7d)
-OR pinned:true
-```
-
-### 4.3 Spatial semantics
-
-Position is meaningful but never binding:
-
-- Proximity implies relation → faint suggested edges, one click to accept.
-- Vertical stacking with alignment reads as a list.
-- Dragging one item onto another offers: *make child* / *link*. (Not *merge* — see §2.5.)
-- Lasso selection groups; grouping a selection creates a **cluster** — a soft, unnamed overlay that can later become a project.
-
-Layout is never rearranged by the system without an explicit user action ("tidy", "auto-arrange"). The mess is the user's; the app does not clean it up behind their back.
-
-### 4.4 Keeping an infinite plane navigable
-
-A continuous canvas needs a spatial strategy or it becomes an unreadable wall. Proposed:
-
-- **Soft day columns.** The plane carries a weak left-to-right time axis. Each day opens a fresh column at the right edge, and new capture lands in today's column by default. Nothing is ever *moved* into a column — this is only where things are first placed.
-- Items can be dragged anywhere, including into a project's region of the plane; the day axis is a default, not a constraint.
-- **Fit-to-lens** on every filter change, so applying a lens is also a navigation.
-- Jump-to-date, jump-to-today, jump-to-project as first-class navigation.
-- Zoom-dependent detail: at low zoom, items collapse to weighted dots and edges dominate — the plane reads as a graph.
+### Navigation
+- Scroll = pan; `Ctrl/⌘ + scroll` = zoom; `Space + drag` = pan.
+- `Shift+1` fit all · `Shift+2` fit focus. Minimap appears when the graph exceeds the viewport.
 
 ---
 
-## 5. The Sweep (end-of-day)
+## 7. Views and filters
 
-An optional, resumable, keyboard-driven triage pass over the day's items. Target: **under 90 seconds for a normal day.**
+Views are switchable lenses over one graph. Each has a default layout mode, filter set and arrow policy.
 
-One item (or one suggested cluster) at a time, with actions on single keys:
+| View | Default contents | Layout | Arrows |
+|---|---|---|---|
+| **Active** | Incomplete tasks, upcoming and recently-passed events, notes; items completed or passed within the archive delay (dimmed) | Time + Spring | Dependencies; connections on focus |
+| **Upcoming** | Dated tasks and events grouped Overdue / Today / This week / Later, plus **undated tasks that are *waiting*** (they have no date because something else must happen first) | Time grid | Dependencies |
+| **Recent** | Created or edited in the last 7 days | Spring | Dependencies + connections |
+| **People** | People as hubs, tasks around them | Spring | Connections |
+| **Places** | Locations as hubs | Spring | Connections |
+| **Projects** | Top-level project regions, collapsed by default | Time grid | Dependencies |
+| **Archive** | Completed/archived | Time grid | On focus only |
+
+### 7.1 Smart defaults (v1: rule-based)
+Rules applied in order to decide what's emphasised (full opacity) vs backdrop in Active:
+1. Overdue → always emphasised.
+2. Due within 7 days → emphasised.
+3. Tasks that became clear in the last 48 h (a prerequisite completed or an event passed) → emphasised.
+4. Chains with any task edited in the last 7 days → emphasised.
+5. Everything else → backdrop, or collapsed into cluster summaries.
+Behavioural learning (recently used people, time-of-day patterns) is deferred to v2.
+
+### 7.2 Filters (every view)
+Object type (Task · Event · Note · Person · Location · Project) · Status (incomplete / waiting / clear / done / skipped / passed) · Date range · Linked to… · Show connections · Include archived.
+Filter chips sit above the canvas; "Reset to defaults" appears when the set differs from the view's config.
+
+### 7.3 Views settings tab
+
+**Views are designed, not user-created.** Each is a considered way of analysing the graph — there is no "new view" button and no duplication. This keeps every view meaningful and keeps the switcher short.
+
+Users can, per view:
+- adjust **filters**, **layout mode**, **arrow policy**, **cluster-collapse threshold** and **"No date" column side**
+- **hide** views they don't use and **reorder** the switcher
+- assign a hotkey (`⌥1`–`⌥9`)
+- **Reset to factory**
+
+Archive delay is global (general settings), not per view. Changing one view's settings never affects another.
+
+**In-view filter tweaks are sticky** — they persist across sessions until reset, with a "filters modified" chip beside the filter bar as a reminder and a one-click reset.
+
+---
+
+## 8. Completion and archive
+
+*(Recurrence behaviour lives in §19.4 — occurrences are projected from a rule and materialise on touch. Nothing is "spawned" on completion.)*
+
+1. **Complete** via checkbox/action row → Completed state, dimmed, stays in place. Dependents become *clear* and un-dim immediately.
+2. Auto-archive after the **global archive delay** (default 3 days) — archiving is a property of the object, not of the view you happen to be looking through. A per-object override is available in the sidebar. Hover hint: "Archiving in 2 days". Undo complete any time before archive.
+3. **An archived prerequisite counts as satisfied** — archiving is the end of an item's life, so dependents go *clear* and un-dim. Archiving an **incomplete** item with live dependents confirms first ("2 tasks are waiting on this — archive anyway?").
+4. **Restore** from Archive (right-click) returns the item to Active as incomplete, links intact. If its prerequisites are also archived, a prompt asks: **"Restore just this task"** (prerequisites shown as dashed **archived stubs**) or **"Restore its prerequisite chain"**.
+5. **Events** follow the same path with different triggers: an event enters its *passed* state on its own date (§20.3), stays visible for the archive delay, then archives. Events are never completed.
+6. **Ending a recurring series:** the sidebar's *End series* action (or *Delete series*) stops the rule from projecting further occurrences. Materialised past occurrences remain in Archive. Ending a series is distinct from skipping a single occurrence (§19.4.3).
+7. **Notes** never complete; they archive manually (right-click → *Archive*).
+8. **Projects** are never auto-completed (§5.5); archive them deliberately.
+
+---
+
+## 9. Keyboard summary (desktop)
 
 | Key | Action |
 |---|---|
-| `1–9` | Assign to a suggested project |
-| `N` | New project from this cluster |
-| `A` | Archive (settle now) |
-| `D` | Mark done |
-| `K` | Park |
-| `→` | Leave it, decide later |
-| `M` | Promote to milestone |
-| `P` | Pin |
-| `space` | Skip |
-
-The Sweep leads with **clusters, not items** — it proposes "these six things look like one thing", and accepting assigns all six at once. Most of a day should be dispatched in a handful of keystrokes.
-
-### 5.1 The Sweep must be optional
-
-A daily ritual is a commitment, and this app's target user is precisely the person for whom daily rituals fail. **Design constraint: the app must remain usable and uncluttered for someone who never once opens the Sweep.** Settling (§3), the default lens (§4.2), and clustering (§6) all run regardless. The Sweep makes the system better; it is never load-bearing.
-
-Corollary: there is no streak, no nag, no guilt UI. If the Sweep is skipped for a week, opening it offers "just today" as the default and "the whole backlog" as a deliberate choice.
-
----
-
-## 6. Clustering & inference
-
-Clustering exists to remove the assignment burden, not to be clever.
-
-**Signals** (blended, cheap ones first):
-
-1. **Spatial proximity on the canvas** — the strongest and most under-used signal. The user has already told you what goes together by where they put it.
-2. **Temporal proximity** — items created in the same burst are usually one train of thought.
-3. **Lexical overlap** — shared entities, project nouns, repeated phrases.
-4. **Existing edges** — connected components are already clusters.
-5. **Semantic similarity** — local sentence embeddings, cosine similarity, agglomerative clustering with a conservative threshold.
-
-**Rules:**
-
-- **A cluster is an overlay, not a container.** It has no ownership. Clustering has **no write access to `project`, `status`, `text`, or position** — those fields change only when a human acts. A cluster the user ignores forever is inert.
-- **Suggest-only.** Clustering never moves, merges, reassigns or archives anything on its own. Ever. One wrong autonomous move destroys trust in the whole system.
-- Assignment happens when the user accepts a suggestion in the Sweep or on the canvas. The cluster is what makes that one keystroke instead of six.
-- Suggestions are shown as a soft halo on the canvas and as grouped cards in the Sweep.
-- Accept is one gesture; reject is one gesture and is **remembered** (a rejected pairing is down-weighted for that project).
-- Suggested project assignment is confidence-gated: below threshold, propose "new group?" rather than guessing a wrong home.
-- **Runs locally by default.** Embeddings on-device. Any cloud model is opt-in, per-vault, and off by default — these are the user's private, unfiltered thoughts, and that is the most sensitive data a person keeps.
+| `N` / `Shift+N` | New task / note at cursor |
+| `E` | New event at cursor |
+| `Shift+click` / lasso | Multi-select |
+| `L` | Link mode for selection |
+| `D` | Depends-on mode |
+| `Enter` (in Link mode) | Commit links |
+| `Space` (card focused) | Toggle complete |
+| `Space + drag` (no card focused) | Pan |
+| `⌘⌫` | Skip this occurrence (recurring only) |
+| `\\` | Toggle List mode |
+| `⌘⇧T` | Instantiate template |
+| `Delete` | Delete (confirms if linked) |
+| `Esc` | Cancel mode / exit focus / close sidebar |
+| `Shift+→` / `Shift+←` | Expand / collapse one hop |
+| `Shift+1` / `Shift+2` | Fit all / fit focus |
+| `⌥1`–`⌥9` | Switch view (assignable per view in settings) |
+| `T` | Cycle layout mode |
+| `/` | Search all objects |
 
 ---
 
-## 7. Priority
+## 10. Subtasks
 
-Priority is where task apps go to die. People will not maintain a P1/P2/P3 field, and if they do, everything becomes P1.
-
-**The design:**
-
-- **No global priority field.** Instead, a **Now list** with a hard cap of 5 items. Ranking 5 things is easy; ranking 200 is impossible, which is why nobody does it.
-- **Computed urgency** orders everything else and proposes candidates for the Now list:
-
-```
-urgency = due_pressure(due, now)        // rises steeply near/after due
-        + 0.6 · blocking_count           // things waiting on this
-        + 0.4 · project_momentum         // active projects pull ahead
-        + 0.3 · milestone_proximity      // nearest milestone's closeness
-        − 0.1 · deferral_count           // weak, capped, never hides anything
-```
-
-- The deferral term is deliberately **weak and capped**. It nudges ranking; it does not decide importance. What deferral actually triggers is the one-time conversation in §3.3, whose default outcome is *help breaking it down*, not demotion.
-- Dragging to reorder the Now list is a training signal, not just a sort.
-- Due dates are optional and never invented by the system.
+- A Task may hold an ordered **checklist of subtasks** (title + checkbox only — no dates, links, or subtasks of their own).
+- On the canvas the card shows only a **collapsed count** ("3/5"). Clicking it **opens the subtask list in the sidebar**, not on the card — the card's canvas footprint never changes, so no layout reflow is triggered.
+- The sidebar subtask list supports add, reorder (drag), check, and ⋯ → *Promote to task*. The card's count updates live.
+- Subtasks do not affect the parent's completion automatically; checking the last one shows a "Complete this task?" prompt.
+- **Promotion:** a subtask's ⋯ menu → *Promote to task*. It becomes a full Task, **linked as a prerequisite of its parent**, inherits the parent's project, and is removed from the checklist. Undoable as one step.
+- Promoting inside a **recurring** task materialises that occurrence (§19.4) and produces a **one-off** task attached to it; the series and its other occurrences are unaffected.
+- Promoting a **checked** subtask, or any subtask inside a **completed** parent, produces an already-complete task. The parent is never reopened by promotion.
+- Guidance for users (empty-state copy): use subtasks for steps with no date and no links; use dependent tasks when a step has its own timing, people or place.
 
 ---
 
-## 8. The graph, used properly
+## 11. Search
 
-A graph view that draws untyped edges is a poster — pretty, and unable to answer a question. Because edges here are typed and directed (§2.2), the graph can answer questions and drive views:
-
-- **Blocking chains** — "what is actually stopping milestone X?" is a graph traversal, rendered as a path.
-- **Milestone roll-up** — completion computed from descendants; a milestone can never be "done" with open blocking children.
-- **Project roll-up** — the same traversal across sub-projects (§2.3.1), and the input to breakout suggestions.
-- **Orphan detection** — notes attached to nothing are settling candidates and cluster candidates.
-- **Time travel** — a scrubber reconstructs the graph's *structure* on any past date from the history log. Note wording is not versioned (§2.5).
-- **Project extraction** — select a subgraph → promote to project or sub-project, edges intact.
-- **Query views** — saved graph queries are just lenses (§4.2).
-- **Local graph in the inspector** — every item shows its immediate neighbourhood, one hop, always.
+- `/` or the toolbar field opens search. Matches titles, notes, people, locations, project names and subtask text.
+- Results list as you type, ranked: exact title > title prefix > person/place name > notes body. Each row shows type, project and date.
+- **Enter (or clicking a result) jumps to and focuses the top match** — the canvas pans/zooms to it and enters the standard focus state (§6). Non-matching objects go to backdrop as usual, not hidden.
+- If the match is hidden by the current view's filters, it is **revealed in place** with a chip: "Shown despite your filters". The chip clears when search ends. The only exception is an **archived** result, which has no representation in the current view — search switches to Archive and says so.
+- `↓`/`↑` move through results, each previewing focus on the canvas.
+- **`Esc` returns to the pre-search view**, filters, focus and scroll position — including undoing any view switch search made. Committing an edit on the found object ends the search; `Esc` then only exits focus.
+- Search never mutates filters.
 
 ---
 
-## 9. Storage
+## 12. Undo / redo
 
-Plain text files, grouped. The filesystem is the database, but the unit of storage is **not** the unit of thought — one file per one-line note is thousands of syscalls at startup and a 4KB block holding forty bytes.
-
-Items are grouped into **one file per calendar month of creation**.
-
-### 9.1 Shape
-
-```
-vault/
-  items/2026-07.ndjson
-  items/2026-08.ndjson      # the hot file; today's capture appends here
-  projects.ndjson
-  history.ndjson
-  attachments/
-```
-
-Three years of heavy use is roughly 36 item files, not 20,000. A month file at 50 items a day is about 300KB — trivial to read, trivial to rewrite.
-
-**The grouping key is the creation month, and creation month never changes.** That is the whole reason it is the right key: an item never migrates between files, so there is no rebalancing, no churn, and no class of bug where an edit moves a record and something else still points at the old place. Files roll early if one exceeds ~2MB or ~5,000 items.
-
-> This is a storage detail and **not** a return to per-day canvases (§4). The canvas is still one continuous plane; how records are packed on disk has nothing to do with what the user sees.
-
-### 9.2 A record
-
-One item per line, so a line is a record and a diff is one changed line per changed item:
-
-```json
-{"id":"01J7X8N5K9","kind":"task","status":"open","text":"Call the dentist about the referral","created":"2026-08-25T09:14:02Z","modified":"2026-08-25T09:14:02Z","due":"2026-08-29","project":"api-rewrite","pos":[1840,-320],"pinned":false,"links":[{"type":"child-of","to":"01J7X8M2A1","source":"gesture"},{"type":"blocks","to":"01J7X8P0Q4","source":"sweep"}]}
-```
-
-Item `text` is still Markdown — the vault stays plain text and greppable (`grep dentist vault/items/*.ndjson`), and a fixture is a file you can read and hand-edit. Edges live on the source item; backlinks and the graph are built in one pass at load, and a link whose target no longer exists is dropped at load and noted in history.
-
-`history.ndjson` is unchanged from v0.5: append-only, **never read to construct state**, carrying only *when* things changed — created, edited, linked, status changed, **due changed**, resolved, parked, archived, moved. No payload on `edited`, so no wording is retained anywhere but the record itself.
-
-### 9.3 Read and write paths
-
-| Operation | Cost |
-|---|---|
-| **Create** | Append one line to the current month file. No rewrite — capture is the hot path and stays O(1). |
-| **Edit, move, complete** | Rewrite that item's month file, debounced and atomic (temp file, then rename). |
-| **Delete** | Rewrite the month file without the line. |
-| **Any of the above** | Append one line to `history.ndjson`. |
-| **Startup** | Read ~36 files, parse lines, build the in-memory index — id map, adjacency, inverted index for search. Tens of milliseconds. |
-
-Debouncing coalesces a burst into one rewrite per affected file: dragging ten items around writes once, not ten times. Writes to a file are serialised through a single writer, so two edits in the same month never race.
-
-### 9.4 No migrations
-
-The compatibility surface is the set of keys on a record, and the parser is tolerant by contract:
-
-- **Unknown keys are preserved, never dropped.** A build reading a record written by a newer build must round-trip fields it does not understand. This is the single rule that makes switching branches safe, and it is worth a test of its own.
-- **Missing keys take defaults.** Adding a field is a code change, not a data change.
-- **Renamed keys get a read-time alias**, and records are rewritten lazily when their file is next written. Nothing sweeps the vault.
-
-### 9.5 What this costs, and when it stops being enough
-
-- **A torn write loses a month, not an item.** Mitigated by atomic rename, and bounded by the fact that `history.ndjson` shows what was in flight. This is the real price of grouping, and it is worth paying at 36 files instead of 20,000.
-- **The index is never persisted.** Derived, cheap, disposable: no cache invalidation, nothing to migrate, and a bad index is fixed by restarting.
-- **Past roughly 50k items**, or if cold start exceeds a second, persist the index as a cache — one file, or SQLite — still derived from the records, still disposable, rebuilt whenever it looks stale.
-
-The rule that survives all of it: **records are truth, everything else is a cache.**
-
-## 10. Screens
-
-1. **Canvas** — the default and the primary surface, with the lens bar. "Today" is a lens, not a screen. §4.
-2. **Sweep** — end-of-day triage. §5.
-3. **Projects** — tree, sorted by momentum, with milestone progress bars and roll-up toggles.
-4. **Project detail** — four tabs over one dataset, all of which include sub-projects by default:
-   - *Board* — open work by milestone
-   - *Graph* — the project's subgraph, typed edges, blocking paths
-   - *Timeline* — created / edited / due / due-changed / resolved along a time axis; due-date churn is drawn explicitly, because repeated slippage is the signal that a plan is wrong
-   - *History* — everything ever resolved here, permanent, searchable
-5. **Now** — the capped 5, plus ranked candidates. §7.
-6. **Parked** — the user's own "not now" list, with resurface dates. Never mixed into the archive.
-7. **Calendar** — month/week over the event log; not a scheduler, a record.
-8. **Archive & Search** — full-text over everything including settled items; the promise that makes settling safe.
-9. **Inspector** — a panel, not a page: item detail, local graph, full event history.
+- **One global, ordered timeline.** `⌘Z` / `⌘⇧Z`. Every mutation is one entry: create, edit, delete, link commit (a whole batch = one entry), project assignment, complete, archive, restore, promote, template instantiate.
+- **Undo restores context, not just data.** An entry records the view, filter set and focus target active when the change was made; undoing switches back to that view and focus so the user sees what changed. A toast names it: "Undid: linked 3 tasks to Leighton — back in *Active*".
+- **Every undo navigates**, including rapid repeats — the user always sees the thing being undone. Navigation animations shorten to ~80 ms when undos arrive within 400 ms of each other so a held `⌘Z` doesn't feel like a slideshow.
+- **Only user actions create entries; undo restores the whole resulting state.** Automated side effects — self-cleaning project membership (§5.5), occurrences materialising, derived dates recomputing — are never separate entries. They are part of the entry for the action that caused them, and undoing that action reverses them too.
+- Pure navigation (panning, zooming, changing view, changing focus) is **not** on the timeline.
+- Layout positions are never undone — they are always derived (§5).
+- History depth: 100 entries, persisted locally across sessions.
 
 ---
 
-## 11. Scope
+## 13. Notes, attachments and paste
 
-**v0 — Capture (nothing else matters if this is wrong)**
-Continuous canvas, items (three kinds), Tab/Enter structuring, kind inference, the month-grouped record vault and history log, the in-memory index, basic lenses, search.
-
-**v0.5 — Structure**
-Projects and sub-projects, milestones, the Sweep, typed links, settling and Parked, archive.
-
-**v1 — Sense-making**
-Project screen with all four tabs, event log surfaced as timeline and calendar, the full lens system, Now list and computed urgency, breakout suggestions.
-
-**v1.5 — Assistance**
-Local embeddings, clustering suggestions, proximity-suggested links, duplicate detection, the §3.3 deferral conversation, learning from rejections.
-
-**v2 — Reach**
-Mobile quick-capture, vault sync, time-travel scrubber, plugin/API surface.
+- **Notes serve double duty as reference objects.** A Note can hold URLs and files, be linked to many tasks, and live in a project — this is how shared references (a supplier's details, a spec PDF) are represented once rather than copied.
+- A Note linked across several clusters **renders as mirrors**, exactly like People and Locations (§5.3): one mirror per cluster, ×N badge, merging into a single hub when focused. Reference Notes need no special layout rule.
+- **Quick attach** is also available on any card: the sidebar has an *Attachments* field for files and URLs that belong to that one object.
+- Rule of thumb surfaced in the UI: attach to the card when only that task needs it; make a Note when two or more objects share it. The sidebar offers "Move to a linked note" when an attachment is added to a second card.
+- **Paste behaviour on the canvas:**
+  - A **URL** → creates a Note with fetched title, favicon and preview; the raw URL is kept. If a card is focused, the Note is created and linked to it.
+  - **Plain text, multi-line** → suggestion panel offering one Task per line, with detected people/dates/locations as chips to confirm (§3.4). User picks which lines to create.
+  - **A file** → attaches to the focused card, or creates a Note if nothing is focused.
 
 ---
 
-## 12. Architecture
+## 14. Templates
 
-Written for iteration speed. The parts most likely to change should be the cheapest to change.
+- **Creation:** right-click a project or any dependency chain → *Save as template*. Prompts for a name; stored in a Templates panel.
+- A template captures: task/note/event titles and notes, subtasks, the dependency structure, project nesting, and **people and location links**. A recurring member stores its **rule**, not its projected occurrences; the rule is re-anchored to the new start date on instantiate.
+- **Relative dates:** each task's date is stored as an offset from the template's anchor (the earliest dated task). On instantiate, the user picks a start (or end) date and all dates shift together.
+- **Instantiate:** from the Templates panel or `⌘⇧T`; the new chain/project appears in the current view, focused, with people and locations already linked. If a referenced person or location no longer exists, a **placeholder object** is created in its place (dashed border, "Unresolved — click to set"), keeping the structure intact. Placeholders **never hold anything up** — they carry a warning badge and appear in the project header count, nothing more.
+- Templates are editable only by saving over them from an instance ("Update template from this project").
 
-### 12.1 Layers
+---
 
-```
-UI (React) ──→ selectors ──→ in-memory index ←── loaded from item files
-                                  ↑
-commands ──→ domain core (pure) ──┴──→ write one month file  +  append history line
-```
+## 15. Calendar import
 
-- **The domain core is pure.** Weight, urgency, settling eligibility, kind inference, breakout thresholds, cluster scoring, the deferral conversation — every interesting rule in this document is a pure function over plain data. No I/O, no storage, no clock. It is testable with no fixtures and no database, which is where most of the development speed comes from.
-- **Time is an input.** `now` is passed in, never read inside the core. Otherwise decay (§3) and urgency (§7) can only be tested by waiting.
-- **Every mutation is a command** → validated by the core → applied to the index → touches exactly one item file and appends one history line. One code path for all writes.
-- **Undo is an in-session stack of inverse commands.** Not replay, not history rewind — the history log is a record, not a mechanism.
-- **The UI never touches storage.** It reads selectors over the index.
+- Connect one or more calendars. Events **import once** as normal Event objects (§20) tagged with their source, and are **fully editable in messynotes** thereafter.
+- **Local edits win permanently.** Editing an imported event detaches it from the source: later changes in the calendar no longer overwrite it. The card shows a small "edited locally — no longer syncing" note with an *Re-link to calendar* action that discards local changes and resumes updates.
+- Unedited imported events continue to update from the source on each refresh, including cancellations (the event is removed, with a toast).
+- **Time zones:** an imported event keeps the zone it was created in and displays in that zone, marked (e.g. "14:00 NZDT"). It is positioned on the axis by the true instant, so a foreign-zone event lands correctly relative to local items. Native events use local time and carry no marker.
+- New events appearing in the source calendar import automatically; import is one-way — messynotes never writes back in v1.
+- Per-view toggle: *Show imported events*. On by default in Upcoming, off elsewhere. Events created natively are always shown.
+- Right-click an imported event → *Create task from this* makes an independent Task pre-linked to the event.
 
-### 12.2 Ports
+---
 
-Storage is a port with two adapters from day one: **in-memory** (tests, and the fastest dev loop) and **filesystem** (the app). A persisted index cache later (§9.5) is a third adapter, not a rewrite. Embeddings are a port too — a stub returning fixed vectors keeps clustering testable offline and in CI.
+## 16. Notifications (in-app only, v1)
 
-### 12.3 Stack
+- **Due-soon and overdue indicators** on cards: a coloured date pill (overdue red, today amber, ≤3 days neutral-strong).
+- **View badges** in the view switcher: count of overdue items on Active/Upcoming.
+- **A daily "what changed" panel** on first open: newly overdue, newly cleared, tasks archiving today.
+- No OS-level push, email or reminders in v1. Reminder scheduling is deferred with the recurrence engine's alarm data model kept compatible.
 
-Concrete choices, with the condition under which each should be revisited.
+---
 
-| Layer | Choice | Why | Revisit when |
+## 17. List mode (accessibility peer view)
+
+- A **List view** is a first-class peer of the canvas, not a fallback: same data, same filters, same actions.
+- Structure: grouped by project, then dependency order within a chain (prerequisites indented above dependents), with People/Locations as inline chips.
+- Fully keyboard-navigable: `↑`/`↓` rows, `→`/`←` expand/collapse a chain or project, `Space` complete, `L` link (a search-driven picker, **one link at a time** — batch commit is a canvas affordance and doesn't transfer usefully to a list), `Enter` open sidebar.
+- Screen-reader semantics: rows expose "waiting on 2 tasks", "3 of 5 subtasks", project and dates as label text.
+- Every canvas action has a list equivalent; Link mode's canvas clicking is replaced by the picker. Anything that only works spatially is a bug.
+- Toggle with `\` from any view; the list respects the current view's filters.
+
+---
+
+## 18. Storage (v1)
+
+- **Local-first.** All data in a local store; the app works fully offline and loads instantly. No account required to start.
+- Export/import as a single JSON file for backup and moving between machines.
+- Sync and multi-device are deferred; the data model uses stable object IDs and per-object timestamps so a later CRDT/sync layer doesn't require migration.
+
+---
+
+## 19. Time model: scheduled, due, recurrence
+
+### 19.1 The two dates
+
+| Field | Meaning | Optional time | Recurs |
 |---|---|---|---|
-| Shell | **Electron** | One Chromium on every platform. The canvas is the product, and per-platform webview differences are the last thing worth debugging on it. Mature global-shortcut, tray and auto-update story. | App size or cold start starts mattering, or mobile becomes real — then Tauri v2 |
-| Language | **TypeScript, strict** | One language across core, adapters and UI; no FFI boundary in the hot path | — |
-| UI chrome | **React** | Lens bar, inspector, Sweep, project screens — ordinary UI, well-served | — |
-| Canvas | **Bespoke Canvas 2D renderer** | See §12.5 | Never expected to; the interaction model is the product |
-| Hit-testing | **rbush** (R-tree) | Small, MIT, exactly this job | — |
-| UI state | **Zustand** | Small and unopinionated. The canvas does *not* read state through React | — |
-| Search | **MiniSearch** | In-memory inverted index with prefix and fuzzy, rebuilt at load | Past ~50k items, alongside the index cache (§9.5) |
-| Embeddings (v1.5) | **onnxruntime-node** + `bge-small-en-v1.5`, int8 | 384-dim, small, on-device, good enough for clustering suggestions | — |
-| Clustering (v1.5) | **Hand-rolled agglomerative** over a similarity matrix | ~100 lines at these sizes; HDBSCAN has no good JS implementation | — |
-| Build | **Vite** + `electron-vite` | Fast HMR for the chrome; the renderer is plain TS | — |
-| Lint/format | **Biome** | One fast tool instead of two | — |
-| Tests | **Vitest**, **fast-check**, **Playwright** | Unit, property-based invariants, and a thin end-to-end layer | — |
-| Packaging | **electron-builder** + `electron-updater` | — | — |
+| **Scheduled** | When *I intend to work on it* | Yes | **Yes** — this is the recurrence field |
+| **Due** | The **deadline** — when it must be finished | Yes | No, but derives from Scheduled (§19.3) |
 
-Two deliberate non-choices: no state-sync library, no ORM. Neither has anything to do with the problem.
+- **Either may exist alone.** Scheduled-only = "I'll do this Monday, no hard deadline". Due-only = "must be done by the 29th, haven't decided when". Neither = undated, lives in the "No date" column.
+- Times are **optional on both** and default to none (all-day). A time on Scheduled means "start around then"; a time on Due means "deadline is that moment", used for the overdue calculation.
+- Setting a Due earlier than its Scheduled is allowed but flagged: the card shows a small conflict marker ("scheduled after deadline").
 
-### 12.4 Module layout
+### 19.2 Position on the time axis
+Resolution order for where a card sits (§5.1):
+1. **Due** date (+ time at hour zoom) if present — the deadline is what matters spatially.
+2. Otherwise **Scheduled** date (+ time).
+3. Otherwise the **"No date"** column.
 
-```
-src/
-  core/          # PURE. Imports nothing outside core/.
-    model.ts       types
-    weight.ts urgency.ts settle.ts
-    infer.ts cluster.ts breakout.ts
-  store/
-    port.ts        the storage interface
-    memory.ts      adapter — tests
-    vault.ts       adapter — month files + history log
-    index.ts       in-memory index: id map, adjacency, rbush, MiniSearch
-  commands/      one file per command; the only writers in the system
-  canvas/        renderer, camera, hit-testing, text-editor overlay
-  ui/            React chrome
-  main/          Electron main: window, global hotkey, filesystem
-```
+A task with both shows a **faint tick mark** at its scheduled position with a hairline back to the card, so you can see intent and deadline at once without two nodes.
 
-`core/` importing nothing is enforced by a dependency rule in CI, not by discipline. It is the property that keeps the rules in this document testable without a vault, a clock or a screen.
+### 19.3 Recurrence
+- **Only Scheduled recurs.** The recurrence pattern (your existing Daily / Weekly / Monthly / Yearly builder with on/at/every) generates scheduled occurrences.
+- **Due is derived by an offset** from each occurrence — e.g. "scheduled every Monday, due +2 days" gives a Wednesday deadline each week. The offset is set once on the series; a fixed non-recurring Due is not permitted on a recurring task (it would be a deadline the series outlives).
+- An offset **longer than the interval** (weekly, due +10 days) is allowed but warned: "Deadlines will overlap — Monday's is still open when Tuesday's starts." Overlapping occurrences render side by side rather than stacked.
+- **Working-day handling is part of the pattern**, not a global rule — the recurrence builder carries the options (every weekday, skip weekends, "on the last working day of the month", and an explicit "if it falls on a non-working day → skip / move earlier / move later"). No implicit skipping happens anywhere else.
 
-### 12.5 Why the canvas is bespoke
+### 19.4 Occurrences: projection and materialisation
 
-The obvious libraries do not fit:
+A recurrence is a **rule**; occurrences are **projections of that rule**. Every occurrence is equally real as a date — what doesn't exist yet is any *state* attached to it.
 
-- **DOM or SVG nodes** die somewhere around one to two thousand transformed elements. The target is ~5,000 visible.
-- **React Flow** is MIT and models typed edges well, but renders nodes as DOM and inherits that ceiling.
-- **tldraw** is an excellent whiteboard editor with its own document model, which this app would spend its life fighting — and its licence is not plain MIT, so commercial terms need checking before it goes anywhere near the core.
+- **Occurrences within the visible time range are shown and addressable** — no fixed lookahead, no ghosts. Zooming out to a year shows a year of Mondays; zooming into a week shows one. The user can complete, edit, link or add subtasks to any of them, including future ones.
+- **An occurrence materialises on first touch** — it becomes a stored object only when something is done to it (completed, skipped, edited, linked, given a subtask, or rescheduled). Until then it is computed from the rule and stores nothing.
+- Materialised occurrences are **exceptions** to the rule: editing one Monday's title or date doesn't affect the series. The card shows an "edited — differs from series" marker with *Reset to series*.
+- Editing the **rule** re-projects all untouched occurrences and leaves materialised ones alone, warning how many will keep their overrides.
+- This applies identically to recurring Tasks and recurring Events (§20.2); the only difference between them is what completion means, not how recurrence works.
+- Nothing is pre-generated: what's drawn is computed from the rule for the range on screen.
 
-So: **Canvas 2D with a scene graph and viewport culling.** The design already pays for the performance strategy — §4.4's zoom-dependent detail means items collapse to weighted dots exactly when node count explodes, which is precisely when per-item text rendering would have become the bottleneck.
+#### 19.4.1 Favouring the current occurrence
+- In **Active**, the **current occurrence** (the earliest incomplete one) renders at full strength; **future occurrences are dimmed** (~40 %) with a compact style. They remain clickable and completable — the dimming communicates "you probably meant this one", not a restriction.
+- In **Upcoming**, all occurrences render equally; that view is about the future.
+- Past materialised occurrences follow the normal completed/skipped/archived path.
 
-Three implementation notes that matter more than the framework choice:
+#### 19.4.2 Completing out of order
+- Completing a future occurrence while an earlier one is still incomplete prompts: **"Skip Monday 25 Aug?"** with *Skip* / *Leave it* / *Cancel*.
+- Nothing is auto-skipped — the user always chooses.
 
-- **Two layers.** Edges and unselected items render to an offscreen canvas that is only redrawn when the scene or camera changes; selection, hover and drag redraw per frame on top.
-- **Text editing is a DOM overlay.** A single `contenteditable` positioned over the item being edited. Only one is ever live, and IME, spellcheck, selection and accessibility all come free — none of which are worth reimplementing on canvas.
-- **Inline Markdown does not render on the canvas in v0.** Bold and italic inside `fillText` means hand-rolled span layout. Canvas shows plain text; the inspector renders full Markdown in DOM. This is a real constraint, not an oversight.
+#### 19.4.3 Skipped state
+- **Skipped** is a distinct state from completed: the occurrence is struck through in a muted colour with a "skipped" label, and is excluded from completion streaks or counts.
+- Available from the action row on any occurrence (`⌘⌫`), from the out-of-order prompt above, and from an overdue occurrence's card.
+- **Bulk skip is per-series only:** an overdue occurrence offers "Skip all earlier occurrences of this task". There is no global "skip everything overdue" — that would hide real work.
+- Skipping materialises the occurrence (it's a stored exception).
+- **A skipped prerequisite counts as unmet**, so dependents stay *waiting*. The dependent's card offers *Mark as clear* to dismiss the waiting state (§4.5). This matches "didn't happen" for events (§20.4).
+- Reversible: *Unskip* returns it to incomplete.
 
-### 12.6 Rules that protect the loop
+### 19.5 Overdue behaviour
+- A task is overdue when its Due (or Scheduled, if no Due) has passed. Overdue cards get the red date pill (§16).
+- **Overdue items sit in a dedicated Overdue column**, immediately left of Today and visually separated by a rule. They do **not** mix into Today — today's column stays a picture of today's work. The stored date never changes; each card shows its real date struck through with "was 24 Aug" beneath, and the column sorts oldest-first.
+- The Overdue column is present in every time-based layout mode and is scrollable independently if it grows tall.
+- The action row on an overdue card offers **"Reschedule to today"**, which rewrites the **scheduled** date only (undoable) — **the deadline is the deadline** and is never moved by this action. The task then shows as scheduled today, still overdue against its Due date if that has passed. For a recurring task it rewrites only that occurrence, materialising it; the rule is untouched.
+- Rationale: the graph stays honest about what was promised, while overdue work still appears where the user is looking — today.
 
-- **v0 ships with no migrations at all**, and no persisted derived state to invalidate.
-- Fixture vaults are a couple of committed NDJSON files — one line per item, so a diff shows exactly which items a change touched.
-- **A round-trip test for unknown record keys**, since that is the only thing standing between two branches and a corrupted vault.
-- `--vault <path>` and `--fresh` flags. Never one implicit dev vault.
-- CI: pure-core unit tests; index-rebuild determinism (same files → same index); atomic-write crash test (kill mid-write, assert no truncated file).
+### 19.6 Dependencies and time
+- A prerequisite whose date falls **after** its dependent's produces the **warning-coloured arrow** (§4.5) — the graph's own scheduling conflict indicator.
+- Completing a prerequisite does **not** shift any dependent's dates automatically; messynotes never silently reschedules. The dependent's card offers a one-click "Shift to after *Call Leighton*" when a conflict exists.
 
-## 13. Risks
-
-| Risk | Mitigation |
-|---|---|
-| The Sweep is a daily ritual, and rituals fail for exactly this user | §5.1 — the app must work fully without it |
-| Settling hides something that mattered | Open tasks never settle (§3.1); never delete; weekly digest; one-click restore |
-| Clustering guesses wrong and erodes trust | Overlay only, no write access, remembers rejections, confidence-gated |
-| A continuous canvas becomes an unnavigable wall | §4.4 — soft day columns, fit-to-lens, zoom-dependent detail, generous default lens |
-| Sub-projects reproduce the bureaucracy of project trackers | Never required, roll up by default, depth soft-capped at 3, breakout instead of depth |
-| A torn write costs a month of records, not one item | Atomic temp-and-rename; `history.ndjson` shows what was in flight |
-| Cold start scales with item count | ~36 files for three years; a persisted index cache past ~50k items (§9.5) |
-| The history log is not authoritative, so losing it loses the timeline | Accepted deliberately — history is a record, not the data; append-only and cheap to back up |
-| Two branches writing incompatible records | Unknown keys are preserved on round-trip, with a dedicated test |
-| Scope. All of §10 is a large app. | v0 is *only* capture, and v0 must be independently pleasant to use |
+### 19.7 Calendar events
+Imported events (§15) are Events like any other once imported (§20); they are positioned by their own start time and are not affected by the scheduled/due rules above — they have no scheduled/due distinction, no recurrence handling of their own beyond what the source calendar sends, and no overdue state.
 
 ---
 
-## 14. Open questions
+## 20. Events
 
-1. **Is "soft day columns" the right spatial strategy** for a continuous plane, or should the canvas be spatially free with lenses doing all the navigation work? (§4.4)
-2. **Are the breakout thresholds right,** and should breakout ever be automatic for a strand with almost no edges back to its parent? (§2.3.1)
-3. **How does a parked item resurface** — a date the user sets, a nudge when its project regains momentum, or only when they go looking?
-4. **Sync conflict semantics (v2).** Grouping makes conflicts coarser: two devices active in the same month collide on the same file even when they touched different items, so plain file sync is no longer enough. Merging line-wise by `id` is straightforward; the genuinely ambiguous case is still two devices editing one item's text. Is "here are both, you pick" honest enough, or does item text want a CRDT?
-5. **Should note edits be versioned at all?** §2.5 says no, which is clean, but it means an accidental overwrite is unrecoverable without OS-level backups. A short local undo history is a possible middle ground.
-6. **Retention defaults** — are 3 days (chores) and 30 days (orphan notes) right, or should they adapt to how much the user actually captures?
-7. **Multi-project membership** — still one project plus `relates-to` edges, or does nesting change the answer?
-8. **At what item count does a persisted index cache earn its place** — and is it one serialised file or SQLite at that point?
-9. **Is the calendar month the right grouping window?** It is chosen because creation month is immutable and the arithmetic is easy. A fixed record count would keep file sizes even, at the cost of a mapping nobody can guess from a filename.
+### 20.1 Why events are distinct
+A **Task** is something that must be *completed*. An **Event** is something that *will occur* — a meeting, a delivery window, a flight, a shop's opening hours. The distinction matters because events aren't work: they can't be "done", they aren't overdue, and they need no effort. Tasks often exist *because of* an event, but the event is not the task.
+
+The practical test: if it would still happen whether or not you did anything, it's an Event.
+
+### 20.2 Properties
+- **Title, notes, date, optional time.**
+- **Optional duration.** With a duration the event draws as a **span** across the time axis (a bar spanning its columns); without one it's a point node.
+- **Recurrence** using the same builder and the same projection/materialisation model as tasks (§19.4). Since events aren't completed, occurrences materialise only when edited or linked, and each passes into its *passed* state on its own date.
+- **Links:** People, Locations, Notes (connections) and Tasks/Events (dependencies).
+- **Project membership:** events can be members of a project exactly like tasks, and count toward its derived date span.
+- No checkbox, no subtasks, no Due date — an event *is* its date.
+
+### 20.3 Lifecycle
+- Events are **assumed to have occurred** once their time passes. There is no completion action.
+- A passed event enters a **passed** state: dimmed like a completed task, and it **stays visible in Active for the global archive delay** (default 3 days) before auto-archiving. This keeps "the delivery arrived Tuesday" on screen while it's still relevant.
+- **"Didn't happen"** is available from the action row (or right-click) on a passed event. It marks the event as not-occurred (struck through, distinct colour) and **keeps its dependents *waiting*** (§20.4). Reversible.
+- Recurring events archive per-occurrence; the series continues.
+
+### 20.4 Events in the dependency graph
+Events participate in dependencies in **both directions**:
+- **Task → Event** ("pack the van *before* the delivery window"): the task is prep for the event. Overdue-relative-to-the-event tasks get the warning arrow (§4.5) if their date falls after the event's.
+- **Event → Task** ("*after* the delivery arrives, unpack it"): the event is a prerequisite. The dependent shows "waiting on *Delivery window*" and is dimmed until the event passes.
+- **Automatic clearing:** an event prerequisite satisfies itself when its time passes — dependents un-dim automatically, no user action needed. This is the main practical difference from a task prerequisite.
+- **Unless marked "didn't happen"**, in which case dependents stay *waiting* and the arrow turns warning-coloured. The dependent's card offers *Mark as clear*.
+- Cycle rules apply as normal across mixed Task/Event chains.
+
+### 20.5 On the canvas
+- Distinct visual class from cards: lower-profile, no checkbox, a calendar/clock glyph, and a horizontal bar rather than a card when a duration is set.
+- Position on the time axis is the event's own start (with time position at hour zoom); events never move to the Overdue column (§19.5) — a past event stays where it happened.
+- Imported events carry a small source badge until edited locally (§15).
+- Events can be focused, mirrored across clusters, and searched like any other object.
+
+### 20.6 Creating events
+- Right-click empty canvas → *New event*; or `E` at the cursor.
+- From a task's action row → *Add event this depends on* / *Add event this leads to*.
+- Imported from a connected calendar (§15).
+- Pasting a date-like line with no action verb offers "Event or task?" in the suggestion chip rather than defaulting to a task.
 
 ---
 
-## Appendix — decisions log
+## 21. Known unknowns
 
-| # | Question | Resolution (v0.2) |
-|---|---|---|
-| 1 | Is `question` a real kind? | **No.** A question is a task: *understand this better*. Kind list is note / task / milestone. |
-| 2 | Do notes carry a truth state? | **No.** Notes are edited in place. `supersedes` removed; the system never merges or rewrites text. |
-| 3 | Should projects nest? | **Yes**, with roll-up by default, depth soft-capped at 3, and breakout to top-level when a strand outgrows its parent. |
-| 4 | Per-day canvas or continuous? | **Continuous**, with day as one filter among many. One canvas code path; lenses do the rest. |
-| 5 | What can clustering change? | **Nothing.** Clusters are overlays with no write access to project, status, text or position. |
-| 6 | Can an unfinished task be retired? | **Never by the system.** Only Parked or Dropped by the user. Procrastination is not evidence of unimportance. |
-| 7 | How far do we bend for Obsidian? | **Dropped entirely (v0.3).** Interop was constraining the model and the storage layer for a benefit not being claimed. The vault is a single SQLite database; portability comes from a complete, re-importable export and durability from rolling snapshots. |
-| 8 | Commit to a SQLite schema now? | **No (v0.4).** A relational schema is a commitment the model has not earned yet. The vault is an append-only event log with in-memory projections; SQLite returns later as a derived, rebuildable index — at which point a schema change is a rebuild, not a migration. |
-| 9 | Is an event-sourced vault worth it? | **No (v0.5).** One item, one file, attributes in frontmatter; the filesystem is the database. History becomes a separate append-only log that is never read to build state — which drops projections, compaction, snapshots and replay in one move. |
-| 10 | One file per item? | **No (v0.6).** The unit of storage is not the unit of thought. Records are grouped one file per creation month — immutable grouping key, so nothing ever migrates between files; ~36 files for three years instead of 20,000; capture stays an append. |
-| 11 | Which shell, and which canvas library? | **Electron, and none (v0.7).** One Chromium beats per-platform webviews when the canvas *is* the product; Tauri v2 is the migration if size or mobile ever matters, and the storage port is what keeps that a swap rather than a rewrite. The canvas is a bespoke Canvas 2D renderer — the node ceiling and the interaction model both rule out the obvious libraries. |
+*Resolved in the v1.0–1.1 passes: events as dependency targets, cluster definition, archive-delay scope, overdue placement, project completion, recurrence projection, waiting/clear vocabulary, connections vs projects, archived prerequisites, undo scope, time zones, and view configurability. What follows is what remains open.*
+
+### Layout
+- Exact spring constants and cluster-repulsion tuning; needs prototyping with real data.
+- A dependency chain that spans two sibling projects: which region hosts the arrow's midpoint, and does the chain count as one cluster or two for collapse purposes?
+- How do project regions behave in Spring-only mode where there's no shared time axis to align them?
+
+### Projects
+- Very wide headers (20+ people) push the region's content down — acceptable, or switch to a compact avatar stack above some count?
+
+### Dragging
+- Touch: edge bands at 12 px are too small; needs a different affordance.
+
+### Linking
+- Preview targets pulled in via search: do they stay on canvas if the link is cancelled?
+
+### Lifecycle
+- Recurrence + dependency: does an occurrence wait for the *previous* occurrence's dependents to finish?
+- Archiving a project with an incomplete member that has an external dependent — allow, warn, or confirm?
+- Density threshold needs empirical tuning; 1 node / 12 000 px² is a guess.
+
+### Events
+- "Didn't happen" on a recurring occurrence — does it offer to apply to the series?
+- An imported all-day event with no duration vs a native point event: same visual, or distinguish?
+- Should tasks linked to a "didn't happen" event be offered a bulk reschedule?
+
+### Time model
+- Does a materialised-but-untouched-again occurrence ever de-materialise (e.g. after *Reset to series*)?
+
+### Deferred to v2+
+- Manual position override / pin in place.
+- Touch: hover actions, lasso and drag-to-link need alternatives; Link mode itself translates well.
+- Behavioural learning for smart defaults.
+- Dictation.
+- Timeline scrub (past/future canvas states) — revisit once layout is proven.
+- Bulk edit beyond linking (dates, project, people, complete, delete on multi-select).
+- Collaborators: People are contacts in v1; accounts, assignment, permissions and presence are a separate product decision.
+- OS notifications, email digests, reminders.
+- Two-way calendar sync.
+- Cloud sync and multi-device.
