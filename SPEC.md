@@ -1,6 +1,6 @@
 # messynotes — Canvas Interaction Model Spec
 
-**Version:** 1.1 draft · **Target:** Desktop (mouse + keyboard); touch deferred
+**Version:** 1.2 draft · **Target:** Desktop (mouse + keyboard); touch deferred
 **Scope:** How objects are created, linked, arranged, focused, filtered and retired on the canvas. Visual styling, data model and sync are out of scope.
 **Scale target:** 100+ nodes — many small dependency chains, dozens of people and places.
 **Product shape (v1):** single-user, local-first, in-app notifications only, read-only calendar import.
@@ -73,7 +73,7 @@
 1. Select one card **or multi-select several** (`Shift+click`, or drag-lasso on empty canvas). Selection is cleared when the view changes — carrying it across views isn't worth the complexity it creates. The action row shows: **Link · Depends on · Edit · Complete · More**.
 2. Click **Link**. Source card(s) get a pulsing outline; cursor becomes a crosshair; valid targets brighten, invalid dim. A floating **Link bar** appears at the bottom: *"Linking 2 tasks · 0 selected · [Done] [Cancel]"*.
 3. Click targets to **select** them — each gets a numbered badge and a dashed preview line. Clicking again deselects. **Nothing is committed yet.**
-4. The user may **pan, zoom and scroll freely** while in Link mode; it persists until explicitly ended. Typing opens a search popover to add off-canvas targets (pulled into view as **previews** until committed).
+4. The user may **pan, zoom and scroll freely** while in Link mode; it persists until explicitly ended. Typing opens a search popover to add off-canvas targets (pulled into view as **previews** until committed). **A preview is an affordance of the mode, not a placement:** on cancel every preview withdraws; on commit a preview stays only if it passes the current view's filters, and otherwise withdraws too, with a toast — "Linked to 2 items not shown in this view". Link mode never smuggles an object past a filter.
 5. A **Project** is a valid target: committing assigns the source(s) to that project (moving them out of any previous one, with a note in the Link bar: "2 tasks will move from *Warehouse run*").
 6. **Done / Enter** commits all source × target links in one operation (one undo step). If the batch exceeds **20 links**, a confirm shows the count first. **Esc / Cancel** discards.
 7. Mode exits on commit or cancel only.
@@ -100,6 +100,7 @@ Dragging never sets position — the canvas is auto-laid-out. A drag is a **gest
 
 **Feedback while dragging**
 - Drag starts after 4 px of movement; the card lifts (shadow + slight scale) and its links follow as dashed lines.
+- **Layout is frozen for the duration of the drag.** Nothing re-solves and nothing animates while the pointer is down, so a target cannot slide out from under the cursor — which is what makes resolve-on-release safe in a crowded grid. Anything that would have triggered a re-solve meanwhile (an occurrence materialising, midnight passing, an import arriving) is queued and applied on release, batched with the drop's own re-solve into a single animation.
 - **The drop is resolved on release, not on hover.** Targets arm instantly as the pointer passes over them — highlight only, nothing commits — so the user can sweep across a crowded time grid freely and simply release over the one they want. Whatever is armed at the moment of release is what happens; no hold delay and no extra confirm step. Every drop still gets a 10 s *Undo* toast.
 - Armed feedback: Task edges show a 12 px band (top = "before", bottom = "after") with a label; card bodies glow; regions get a tinted fill and their title bar reads "Add to *Warehouse run*".
 - Invalid drops (cycle, self, exceeding depth, dropping a Note on an edge — Notes have no dependencies) make the target **shake and show a tooltip** ("Would create a cycle: A → B → A"). The card snaps back.
@@ -114,6 +115,7 @@ Dragging never sets position — the canvas is auto-laid-out. A drag is a **gest
 ### 4.5 Dependency state
 - Task with incomplete prerequisites: **dimmed (~60%)** + "waiting on N" label. If any prerequisite is in the Inbox, the label reads "waiting on 2 (1 in Inbox)"; clicking it offers *Place on canvas* to pull that item out of the Inbox into the current view. Still completable; completing shows an *Undo* toast.
 - Arrow from a prerequisite due **after** its dependent is drawn in a **warning colour** (scheduling conflict). Hover explains.
+- **The warning is computed from dates, never from screen position.** An arrow warns iff the prerequisite's effective date (§19.2) is later than its dependent's. Layout devices that move a card for presentation — the Overdue column (§19.5), the "No date" column — never create or suppress a warning. Where either end is undated no comparison exists, so no warning is shown.
 
 ---
 
@@ -131,10 +133,12 @@ Dragging never sets position — the canvas is auto-laid-out. A drag is a **gest
 - **Undated tasks** occupy a **"No date"** column at the far right (setting: far left as "backlog").
 - Time axis granularity adapts to zoom: days → weeks → months. Column headers stick to the top edge.
 - Dependency arrows flow with time; backwards arrows are the warning colour (§4.5).
+- **The Overdue column (§19.5) is order-preserving**: everything in it is older than Today, and it sorts oldest-first, so the axis still reads left-to-right by date and no spurious backwards arrows arise from the grouping. The "No date" column is the one place where horizontal order carries no date meaning.
 
 ### 5.2 Clustering (large graphs)
 - **Clusters are defined by dependency chains only.** A connected set of dependency arrows — between Tasks, Events or both — is one cluster. An event that links two otherwise separate chains merges them, which is intended: it is a real dependency. Shared People/Places never merge clusters — they render as mirrors (§5.3). Projects group clusters spatially without merging them.
-- Collapse triggers on **viewport density** — nodes per unit of visible screen area — not raw node count, so zooming out collapses and zooming in expands naturally. Default threshold ≈ 1 node per 12 000 px² of viewport, tunable per view. Clusters **collapse into summary cards** ("Warehouse run · 4 tasks · 2 people · next due Tue"). Click to expand in place; `Shift+click` to expand all. Focus (§6) always expands the focused cluster.
+- **A cluster that spans two projects is rendered split, not moved.** Cluster membership is decided by dependency; region membership by project. Each region renders the portion of the cluster belonging to it, and the arrow crosses between them; any members with no project lay out on open canvas and the arrow crosses from region to canvas the same way. Collapse is evaluated per region, so one side may be collapsed while the other is expanded; a collapsed side shows the crossing arrow entering or leaving its summary card. Cross-region arrows are drawn in a layer above regions — never under a region's fill — and route around an intervening region on whichever side is shorter.
+- Collapse triggers on **viewport density**, not raw node count, so zooming out collapses and zooming in expands naturally. Density is expressed as **coverage**: the fraction of the viewport that node area would occupy at the current zoom. **Default: collapse above 45 % coverage**, tunable per view. Coverage is used rather than an absolute nodes-per-pixel figure because it is zoom-invariant and scales with card size, so changing the card design doesn't silently change when clusters collapse. Clusters **collapse into summary cards** ("Warehouse run · 4 tasks · 2 people · next due Tue"). Click to expand in place; `Shift+click` to expand all. Focus (§6) always expands the focused cluster.
 - Layout is incremental: only affected clusters re-solve on a change. Unaffected nodes don't move.
 - Overlap is resolved with a collision pass after springs settle; cards never overlap at rest.
 
@@ -156,13 +160,31 @@ Dragging never sets position — the canvas is auto-laid-out. A drag is a **gest
 - **Re-parenting a sub-project** is done only via its sidebar *Parent project* field. Regions themselves are not draggable — this keeps regions stable as spatial anchors.
 - **Depth limit:** any action that would exceed 3 levels (drag, Link, sidebar) is refused; the target region shakes with the tooltip "Projects can only nest 3 deep".
 - **Empty regions** stay on the canvas as-is (a small "Empty" label in the header) until the user deletes them; nothing auto-collapses or prompts.
-- **People and Locations** transcend projects but can also be **members**. Membership is shown in the region header as avatar/pin chips — **all of them, wrapping to extra header rows** as needed — and includes anyone who is a member of a child project. A person's sidebar lists their projects; a project's sidebar lists its people/places with "via *sub-project*" where inherited. Linking a person to a task does **not** auto-add them to the project; the header offers a one-click "Add to project" chip when a linked person isn't yet a member.
+- **People and Locations** transcend projects but can also be **members**. Membership is shown in the region header as avatar/pin chips, ordered by involvement (how many of the region's members they are linked to), and includes anyone who is a member of a child project. **Chips wrap to at most two header rows**; beyond that the row ends with a "+12" chip opening a popover with the full list. The header is a summary — the complete list lives in the sidebar, and a header should never push its own contents down the canvas. A person's sidebar lists their projects; a project's sidebar lists its people/places with "via *sub-project*" where inherited. Linking a person to a task does **not** auto-add them to the project; the header offers a one-click "Add to project" chip when a linked person isn't yet a member.
 - **Creating:** right-click empty canvas → *New project*; or multi-select cards → right-click → *Group into project* (prompts for a name, region wraps them).
 - **Dependencies across projects** are allowed and drawn as arrows leaving one region and entering another. They **do not** merge the projects.
 - **Collapse:** a region's title bar has a chevron; collapsed, it becomes a summary card (like a cluster). Collapse state is per view. Above the cluster-collapse threshold, deepest projects collapse first.
 - **Due date is derived only** — earliest and latest dates across all members (including children), shown in the header as a span. Recurring members contribute **only their materialised and current occurrences**, never their infinite projection, so the span stays finite. Projects have no date field of their own; to express an intended end date, add a final milestone task with that date.
 - **Completion:** a project has no checkbox and is **never auto-completed or prompted**. Projects are ongoing containers — all their current tasks being done usually means the user hasn't added the next ones yet, not that the project is finished. The header shows progress (done/total) and, when everything is done, a quiet "all clear" marker. Archiving a project is always a deliberate action (right-click → *Archive project*), which archives the region and its members.
 - **Time layout inside a region** uses the same global time axis, so a project region spans horizontally from its earliest to latest member.
+- **In Spring-only mode** there is no time axis to give a region extent, so a region renders as a rounded hull around its members, with a containment force pulling members toward the group centroid and a repulsion between sibling regions. Nested regions are hulls within hulls. A region with fewer than two visible members degenerates to a labelled tint behind the single card rather than a hull.
+- **Archiving a region with an incomplete member that something outside depends on** is allowed — nothing is ever prevented (§1.4) — but confirms first and names the consequence: "3 tasks outside this project are waiting on 2 members. Archiving marks them clear." (An archived prerequisite counts as satisfied, §8.3.)
+
+### 5.6 The force model
+
+Spring constants are a tuning problem, but the model they tune is not. Time + Spring is deliberately **not** a general force-directed layout:
+
+- **X is pinned by date, not by a force.** Only Y is solved. This turns the everyday case into a one-dimensional problem per column, which is both far cheaper and far more stable than a free 2-D solve.
+- **Y forces:** dependency edges pull their endpoints toward the same Y (rest length 0, stiffness `k_dep`); connection edges do the same, weaker (`k_conn ≈ 0.3 · k_dep`), so chains dominate the shape and people don't drag them around. Nodes repel in Y **only against nodes in the same or an adjacent column** — anything further apart in X cannot overlap, so it need not be computed.
+- **Clusters repel each other in Y**, which is what makes a chain read as a roughly horizontal band.
+- **Project members** get a containment force toward their region's Y band.
+- A **collision pass** runs after the springs settle; cards never overlap at rest (§5.2).
+
+Acceptance criteria for the tuning, so "feels right" has a definition:
+1. Settles in under ~120 ms for 200 visible nodes.
+2. No overlaps at rest, at any zoom.
+3. A dependency chain of any length reads as a band, not a staircase.
+4. **A single change moves nothing outside its own cluster by more than 2 px.** Incremental stability matters more than an optimal arrangement — a layout that reshuffles the screen on every edit is unusable however pretty it settles.
 
 ---
 
@@ -230,7 +252,7 @@ Archive delay is global (general settings), not per view. Changing one view's se
 
 1. **Complete** via checkbox/action row → Completed state, dimmed, stays in place. Dependents become *clear* and un-dim immediately.
 2. Auto-archive after the **global archive delay** (default 3 days) — archiving is a property of the object, not of the view you happen to be looking through. A per-object override is available in the sidebar. Hover hint: "Archiving in 2 days". Undo complete any time before archive.
-3. **An archived prerequisite counts as satisfied** — archiving is the end of an item's life, so dependents go *clear* and un-dim. Archiving an **incomplete** item with live dependents confirms first ("2 tasks are waiting on this — archive anyway?").
+3. **An archived prerequisite counts as satisfied** — archiving is the end of an item's life, so dependents go *clear* and un-dim. Archiving an **incomplete** item with live dependents confirms first ("2 tasks are waiting on this — archive anyway?"). Archiving a **project** applies the same rule across all its members at once (§5.5).
 4. **Restore** from Archive (right-click) returns the item to Active as incomplete, links intact. If its prerequisites are also archived, a prompt asks: **"Restore just this task"** (prerequisites shown as dashed **archived stubs**) or **"Restore its prerequisite chain"**.
 5. **Events** follow the same path with different triggers: an event enters its *passed* state on its own date (§20.3), stays visible for the archive delay, then archives. Events are never completed.
 6. **Ending a recurring series:** the sidebar's *End series* action (or *Delete series*) stops the rule from projecting further occurrences. Materialised past occurrences remain in Archive. Ending a series is distinct from skipping a single occurrence (§19.4.3).
@@ -295,6 +317,7 @@ Archive delay is global (general settings), not per view. Changing one view's se
 - **Undo restores context, not just data.** An entry records the view, filter set and focus target active when the change was made; undoing switches back to that view and focus so the user sees what changed. A toast names it: "Undid: linked 3 tasks to Leighton — back in *Active*".
 - **Every undo navigates**, including rapid repeats — the user always sees the thing being undone. Navigation animations shorten to ~80 ms when undos arrive within 400 ms of each other so a held `⌘Z` doesn't feel like a slideshow.
 - **Only user actions create entries; undo restores the whole resulting state.** Automated side effects — self-cleaning project membership (§5.5), occurrences materialising, derived dates recomputing — are never separate entries. They are part of the entry for the action that caused them, and undoing that action reverses them too.
+- **A missing context never blocks an undo.** The data change always applies; the navigation is best-effort. If the recorded view has since been hidden or reset away, the undo lands in the current view; if the recorded focus target has since been deleted, nothing is focused and the canvas fits to the objects the undo changed instead. The toast says so: "Undid: completed *Call Leighton* — its view is hidden, showing in *Active*."
 - Pure navigation (panning, zooming, changing view, changing focus) is **not** on the timeline.
 - Layout positions are never undone — they are always derived (§5).
 - History depth: 100 entries, persisted locally across sessions.
@@ -398,6 +421,7 @@ A recurrence is a **rule**; occurrences are **projections of that rule**. Every 
 - **Occurrences within the visible time range are shown and addressable** — no fixed lookahead, no ghosts. Zooming out to a year shows a year of Mondays; zooming into a week shows one. The user can complete, edit, link or add subtasks to any of them, including future ones.
 - **An occurrence materialises on first touch** — it becomes a stored object only when something is done to it (completed, skipped, edited, linked, given a subtask, or rescheduled). Until then it is computed from the rule and stores nothing.
 - Materialised occurrences are **exceptions** to the rule: editing one Monday's title or date doesn't affect the series. The card shows an "edited — differs from series" marker with *Reset to series*.
+- **An occurrence de-materialises on exactly one path.** *Reset to series* discards the override, and if what remains carries no state the rule cannot reproduce — no completion, no skip, no links, no subtasks — the occurrence stops being stored and goes back to being computed. Anything else stays materialised for good, because completion, skips, links and subtasks are all things a rule cannot regenerate.
 - Editing the **rule** re-projects all untouched occurrences and leaves materialised ones alone, warning how many will keep their overrides.
 - This applies identically to recurring Tasks and recurring Events (§20.2); the only difference between them is what completion means, not how recurrence works.
 - Nothing is pre-generated: what's drawn is computed from the rule for the range on screen.
@@ -430,6 +454,11 @@ A recurrence is a **rule**; occurrences are **projections of that rule**. Every 
 - A prerequisite whose date falls **after** its dependent's produces the **warning-coloured arrow** (§4.5) — the graph's own scheduling conflict indicator.
 - Completing a prerequisite does **not** shift any dependent's dates automatically; messynotes never silently reschedules. The dependent's card offers a one-click "Shift to after *Call Leighton*" when a conflict exists.
 
+#### 19.6.1 Dependencies on a recurring task or event
+- **Dependencies attach to the series, not to an occurrence.** A dependent waits on the **nearest preceding occurrence** of its prerequisite — so a task due Thursday waits on Monday's occurrence, not on the whole infinite series. When the dependent is itself recurring, each of its occurrences pairs with the nearest preceding occurrence of the prerequisite.
+- **Occurrences of one series never wait on each other by default.** Next Monday's report does not wait for last Monday's filing, and a model that assumed otherwise would leave a recurring task permanently waiting after a single missed week.
+- For the cases where it *is* true — a monthly reconciliation that genuinely needs last month closed — the series carries an explicit option, **"each occurrence waits for the previous"**, off by default. With it on, occurrence *N* is *waiting* until *N−1* is complete or skipped, and skipping is what unsticks a series after a missed period.
+
 ### 19.7 Calendar events
 Imported events (§15) are Events like any other once imported (§20); they are positioned by their own start time and are not affected by the scheduled/due rules above — they have no scheduled/due distinction, no recurrence handling of their own beyond what the source calendar sends, and no overdue state.
 
@@ -444,7 +473,15 @@ The practical test: if it would still happen whether or not you did anything, it
 
 ### 20.2 Properties
 - **Title, notes, date, optional time.**
-- **Optional duration.** With a duration the event draws as a **span** across the time axis (a bar spanning its columns); without one it's a point node.
+- **Optional duration.** How an event draws follows from what it knows, and from nothing else:
+
+| | Renders as |
+|---|---|
+| No time (all-day) | A **day-wide bar** filling its column |
+| Time, no duration | A **point** node at that time |
+| Time and duration | A **span** across the columns it covers |
+
+  An imported all-day event and a native one with no time are the same thing and render identically — provenance shows only in the source badge (§20.5), never in the shape.
 - **Recurrence** using the same builder and the same projection/materialisation model as tasks (§19.4). Since events aren't completed, occurrences materialise only when edited or linked, and each passes into its *passed* state on its own date.
 - **Links:** People, Locations, Notes (connections) and Tasks/Events (dependencies).
 - **Project membership:** events can be members of a project exactly like tasks, and count toward its derived date span.
@@ -455,6 +492,7 @@ The practical test: if it would still happen whether or not you did anything, it
 - A passed event enters a **passed** state: dimmed like a completed task, and it **stays visible in Active for the global archive delay** (default 3 days) before auto-archiving. This keeps "the delivery arrived Tuesday" on screen while it's still relevant.
 - **"Didn't happen"** is available from the action row (or right-click) on a passed event. It marks the event as not-occurred (struck through, distinct colour) and **keeps its dependents *waiting*** (§20.4). Reversible.
 - Recurring events archive per-occurrence; the series continues.
+- **"Didn't happen" never applies to a series.** It is a statement about one occurrence that is already in the past; a future occurrence has simply not happened yet, which is not the same claim. It materialises that occurrence as an exception, exactly like a skip. After a **third consecutive** occurrence is marked didn't-happen, the card offers *End series?* — which is usually what a repeatedly cancelled recurrence actually means (§8.6).
 
 ### 20.4 Events in the dependency graph
 Events participate in dependencies in **both directions**:
@@ -462,6 +500,7 @@ Events participate in dependencies in **both directions**:
 - **Event → Task** ("*after* the delivery arrives, unpack it"): the event is a prerequisite. The dependent shows "waiting on *Delivery window*" and is dimmed until the event passes.
 - **Automatic clearing:** an event prerequisite satisfies itself when its time passes — dependents un-dim automatically, no user action needed. This is the main practical difference from a task prerequisite.
 - **Unless marked "didn't happen"**, in which case dependents stay *waiting* and the arrow turns warning-coloured. The dependent's card offers *Mark as clear*.
+- **There is no bulk reschedule for the dependents of an event that didn't happen.** When an event is postponed rather than cancelled, the honest action is on the event: its card offers **"Move to a new date"**, which clears the didn't-happen mark and re-dates it, and its dependents clear themselves when that date passes — one action instead of an edit per task. When it truly is not happening, each dependent decides for itself with *Mark as clear*. Silently rewriting a set of dates because one event moved is the kind of automatic rescheduling §19.6 rules out.
 - Cycle rules apply as normal across mixed Task/Event chains.
 
 ### 20.5 On the canvas
@@ -480,43 +519,24 @@ Events participate in dependencies in **both directions**:
 
 ## 21. Known unknowns
 
-*Resolved in the v1.0–1.1 passes: events as dependency targets, cluster definition, archive-delay scope, overdue placement, project completion, recurrence projection, waiting/clear vocabulary, connections vs projects, archived prerequisites, undo scope, time zones, and view configurability. What follows is what remains open.*
+*Resolved in the v1.0–1.1 passes: events as dependency targets, cluster definition, archive-delay scope, overdue placement, project completion, recurrence projection, waiting/clear vocabulary, connections vs projects, archived prerequisites, undo scope, time zones, and view configurability.*
 
-### Layout
-- Exact spring constants and cluster-repulsion tuning; needs prototyping with real data.
-- **Overdue column vs the backwards-arrow warning.** §5.1 puts X on the due date, but §19.5 pulls overdue items into their own column left of Today. An overdue *dependent* therefore sits left of a prerequisite that isn't overdue, tripping the §4.5 scheduling-conflict arrow when the schedule is actually fine. Does the warning ignore the Overdue column, or do overdue cards keep a ghost at their true date for arrow purposes?
-- **Does layout freeze during a drag?** §4.3 arms targets on hover and resolves on release; §5.4 animates every layout change over ~250 ms. If anything re-solves mid-drag, targets slide out from under the cursor — in exactly the crowded grid the release-not-hover rule exists to survive. Presumed yes, but it needs stating.
-- A dependency chain that spans two sibling projects: which region hosts the arrow's midpoint, and does the chain count as one cluster or two for collapse purposes?
-- How do project regions behave in Spring-only mode where there's no shared time axis to align them?
+*Resolved in the v1.2 pass: the force model and its acceptance criteria (§5.6); layout freezing during a drag (§4.3); the scheduling warning being computed from dates rather than screen position (§4.5, §5.1); clusters that span projects rendering split (§5.2); density expressed as viewport coverage (§5.2); project regions in Spring-only mode and the two-row header cap (§5.5); archiving a project with externally-depended-on members (§5.5, §8); preview targets withdrawing on cancel (§4.1); undo with a missing view or focus target (§12); occurrence de-materialisation (§19.4); dependencies on a recurring series, and occurrences not waiting on each other by default (§19.6.1); event render shapes (§20.2); "didn't happen" never applying to a series (§20.3); and no bulk reschedule for a cancelled event's dependents (§20.4).*
 
-### Projects
-- Very wide headers (20+ people) push the region's content down — acceptable, or switch to a compact avatar stack above some count?
+### Calibration — needs real data, not more argument
 
-### Dragging
-- Touch: edge bands at 12 px are too small; needs a different affordance.
+- **Spring constants.** The model and its acceptance criteria are fixed (§5.6); `k_dep`, `k_conn`, cluster repulsion and damping are not. Tune against a vault of 200+ nodes, judged by the four criteria — settle time, no overlaps, chains reading as bands, and a single edit moving nothing outside its cluster by more than 2 px.
+- **The coverage threshold.** 45 % is a starting point, not a finding. It wants testing at both extremes: a dense week of a busy project, and a sparse month.
 
-### Linking
-- Preview targets pulled in via search: do they stay on canvas if the link is cancelled?
+### Genuinely still open
 
-### Lifecycle
-- Recurrence + dependency: does an occurrence wait for the *previous* occurrence's dependents to finish?
-- Archiving a project with an incomplete member that has an external dependent — allow, warn, or confirm?
-- Density threshold needs empirical tuning; 1 node / 12 000 px² is a guess.
-
-### Events
-- "Didn't happen" on a recurring occurrence — does it offer to apply to the series?
-- An imported all-day event with no duration vs a native point event: same visual, or distinguish?
-- Should tasks linked to a "didn't happen" event be offered a bulk reschedule?
-
-### Time model
-- Does a materialised-but-untouched-again occurrence ever de-materialise (e.g. after *Reset to series*)?
-
-### Undo
-- **An entry whose context no longer exists.** §12 keeps 100 entries across sessions, each restoring the view and focus target active at the time. Undoing something from last week can point at a view since hidden (§7.3) or a focus object since deleted. Fall back to the current view, or to Active, or refuse to navigate and just say what was undone?
+- **Does a project region's own area count toward coverage (§5.2)?** Counting it makes a region full of small cards collapse sooner than the same cards loose on the canvas — possibly right, since a region is itself a summary, but it means membership changes when things collapse.
+- **Turning off "each occurrence waits for the previous" (§19.6.1) mid-series.** Presumably every waiting occurrence clears at once; worth confirming that isn't surprising when a long backlog un-dims in one step.
 
 ### Deferred to v2+
+
+- **Touch**, entirely: 12 px edge bands are too small, and hover actions, lasso and drag-to-link all need alternatives. Link mode itself translates well.
 - Manual position override / pin in place.
-- Touch: hover actions, lasso and drag-to-link need alternatives; Link mode itself translates well.
 - Behavioural learning for smart defaults.
 - Dictation.
 - Timeline scrub (past/future canvas states) — revisit once layout is proven.
